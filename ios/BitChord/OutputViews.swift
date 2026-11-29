@@ -55,7 +55,7 @@ extension Player {
         var groups = [source]
         if isVideo { groups.append(await videoGroup(unknown: unknown)) }
 
-        return PipelineInfo(groups: groups + [
+        let rest: [PipelineInfo.Group] = [
             .init(title: "Decoder", rows: [
                 .init(label: "Decoder Name", value: format.map { "AudioToolbox · \(Self.codecName($0.mFormatID))" } ?? "AudioToolbox"),
                 .init(label: "I/O Rate", value: format.map { Self.khz($0.mSampleRate) } ?? unknown),
@@ -77,7 +77,8 @@ extension Player {
                 .init(label: "Buffers", value: "\(Int((session.ioBufferDuration * 1000).rounded())) ms"),
                 .init(label: "Latency", value: "\(Int((session.outputLatency * 1000).rounded())) ms"),
             ]),
-        ])
+        ]
+        return PipelineInfo(groups: groups + rest)
     }
 
     private func videoGroup(unknown: String) async -> PipelineInfo.Group {
