@@ -1,6 +1,6 @@
 # BitChord for iOS
 
-A native SwiftUI + AVFoundation client. Version 0.4 has Home (the same shelves as the Android app: FEmusic_home plus new releases and Explore, with the same de-duplication), album, playlist and artist pages, search, Google sign-in, and the player: radio queue, synced lyrics (YouTube Music, then LRCLIB, as on Android), an Audio output sheet with the device picker, volume and an Audio Pipeline view, background playback and lock-screen controls. English and Indonesian, following the phone's language. Requires iOS 17 or later.
+A native SwiftUI + AVFoundation client. Version 0.5 has Home (the same shelves as the Android app: FEmusic_home plus new releases and Explore, with the same de-duplication), album, playlist and artist pages, search, Google sign-in, and the player: radio queue, synced lyrics (YouTube Music, then LRCLIB, as on Android), an Audio output sheet with the device picker, volume and an Audio Pipeline view, background playback and lock-screen controls. A track that is only a music video (no audio release behind it) plays as video, with the picture in place of the cover. English and Indonesian, following the phone's language. Requires iOS 17 or later.
 
 | Folder | What it is |
 |---|---|
@@ -15,6 +15,8 @@ Signed out, with a visitor id minted from `sw.js_data` as the Android app does:
 1. **VISIONOS player request.** The response has an HLS master. Its audio-only renditions (233 = AAC 48 kbps, 234 = AAC 128 kbps) need no signature, `n` or PO token. The app hands AVPlayer the 234 playlist directly.
 2. **No HLS:** the direct itag 140 URL (AAC in MP4) from the same response. googlevideo serves it to the end without the `n` transform.
 3. **VISIONOS refused:** the IOS client's HLS.
+
+The master playlist also tells an audio release from a music video: for a catalogue track its video variants are the cover as a square still, for a music video they are widescreen. Widescreen means there is no audio version, so AVPlayer gets the whole master and the player shows the picture.
 
 Opus (itag 251), which the Android app prefers, can't be played by AVPlayer, so iOS stays on AAC. Measured 2026-11-29. `Core/Tests/BitChordCoreTests/LiveTests.swift` re-checks the whole path against YouTube.
 
@@ -56,4 +58,4 @@ Like the Android app, BitChord shows Google's own sign-in page (`LoginView.swift
 
 ## Not ported yet
 
-The Android app does much more. Not in 0.4: the library, account and channel switching, Top Picks, Find Your Mood, Explore and Radio tabs, long-press menus, word-synced lyrics and the other lyrics providers, downloads, crossfade and Automix, Spotify, Discord, scrobbling, CarPlay.
+The Android app does much more. Not in 0.5: the library, account and channel switching, Top Picks, Find Your Mood, Explore and Radio tabs, long-press menus, word-synced lyrics and the other lyrics providers, downloads, crossfade and Automix, Spotify, Discord, scrobbling, CarPlay.

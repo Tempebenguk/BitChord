@@ -66,13 +66,17 @@ enum Parser {
             .joined()
             .trimmingCharacters(in: .whitespaces)
         let duration = text(renderer.obj("lengthText"))
+        let views = byline.compactMap { $0.str("text") }.contains {
+            $0.range(of: #"\b(views|x ditonton|penayangan)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+        }
         return Song(
             videoId: videoId,
             title: title,
             artist: artist.isEmpty ? "Unknown artist" : artist,
             album: runText(byline, pageType: "MUSIC_PAGE_TYPE_ALBUM"),
             durationText: duration.isEmpty ? nil : duration,
-            thumbnailURL: lastThumbnail(renderer.obj("thumbnail"))
+            thumbnailURL: lastThumbnail(renderer.obj("thumbnail")),
+            isVideo: views
         )
     }
 
@@ -103,6 +107,17 @@ enum Parser {
 
     static func audioPlaylist(master: String) -> URL? {
         audioRendition(master: master)?.url
+    }
+
+    static func hasWideVideo(master: String) -> Bool {
+        master.split(whereSeparator: \.isNewline)
+            .filter { $0.hasPrefix("#EXT-X-STREAM-INF:") && $0.contains("avc1") }
+            .contains { line in
+                guard let range = line.range(of: #"RESOLUTION=\d+x\d+"#, options: .regularExpression) else { return false }
+                let size = line[range].dropFirst("RESOLUTION=".count).split(separator: "x").compactMap { Double($0) }
+                guard size.count == 2, size[1] > 0 else { return false }
+                return !(0.85...1.15).contains(size[0] / size[1])
+            }
     }
 
     static func audioRendition(master: String) -> (group: Int, url: URL)? {

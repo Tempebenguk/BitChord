@@ -47,12 +47,15 @@ extension Player {
                 : "Core Audio · \(Self.khz(rate)) → \(Self.khz(outputRate))"
         }()
 
-        return PipelineInfo(groups: [
-            .init(title: "Source", rows: [
-                .init(label: "Format", value: stream.map { "\($0.codec) · \($0.kind == .hls ? "HLS" : "MP4")" } ?? unknown),
-                .init(label: "Bitrate", value: bitrate),
-                .init(label: "Sources", value: stream.map { "YouTube Music · \($0.client)" } ?? unknown),
-            ]),
+        let source = PipelineInfo.Group(title: "Source", rows: [
+            .init(label: "Format", value: stream.map { "\($0.codec) · \($0.kind == .hls ? "HLS" : "MP4")" } ?? unknown),
+            .init(label: "Bitrate", value: bitrate),
+            .init(label: "Sources", value: stream.map { "YouTube Music · \($0.client)" } ?? unknown),
+        ])
+        var groups = [source]
+        if isVideo { groups.append(await videoGroup(unknown: unknown)) }
+
+        return PipelineInfo(groups: groups + [
             .init(title: "Decoder", rows: [
                 .init(label: "Decoder Name", value: format.map { "AudioToolbox · \(Self.codecName($0.mFormatID))" } ?? "AudioToolbox"),
                 .init(label: "I/O Rate", value: format.map { Self.khz($0.mSampleRate) } ?? unknown),
@@ -75,6 +78,25 @@ extension Player {
                 .init(label: "Latency", value: "\(Int((session.outputLatency * 1000).rounded())) ms"),
             ]),
         ])
+    }
+
+    private func videoGroup(unknown: String) async -> PipelineInfo.Group {
+        let size = currentItem?.presentationSize ?? .zero
+        let track = currentItem?.tracks.first(where: { $0.assetTrack?.mediaType == .video })?.assetTrack
+        let description = (try? await track?.load(.formatDescriptions))?.first
+        let codec = description.map { Self.videoCodecName(CMFormatDescriptionGetMediaSubType($0)) } ?? "H.264"
+        return PipelineInfo.Group(title: "Video", rows: [
+            .init(label: "Resolution", value: size.width > 0 ? "\(Int(size.width))×\(Int(size.height))" : unknown),
+            .init(label: "Codec", value: codec),
+        ])
+    }
+
+    private static func videoCodecName(_ type: FourCharCode) -> String {
+        switch type {
+        case kCMVideoCodecType_H264: "H.264"
+        case kCMVideoCodecType_HEVC: "HEVC"
+        default: String(bytes: withUnsafeBytes(of: type.bigEndian) { Array($0) }, encoding: .ascii) ?? "\(type)"
+        }
     }
 
     private func decodedFormat() async -> AudioStreamBasicDescription? {

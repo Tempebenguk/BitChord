@@ -116,3 +116,35 @@ private func browseRun(_ text: String, _ id: String, _ pageType: String) -> Stri
     #expect(cover.artworkURL(size: 544)?.absoluteString == "https://yt3.googleusercontent.com/x=w544-h544-l90-rj")
     #expect(still.artworkURL(size: 544) == still.thumbnailURL)
 }
+
+@Test func wideVideoVariantsMeanTheTrackIsAVideo() {
+    let albumArtOnly = """
+    #EXTM3U
+    #EXT-X-STREAM-INF:BANDWIDTH=147528,CODECS="avc1.4D400C,mp4a.40.2",RESOLUTION=240x240,AUDIO="234"
+    https://manifest.googlevideo.com/a
+    #EXT-X-STREAM-INF:BANDWIDTH=60831,CODECS="vp09.00.10.08,mp4a.40.5",RESOLUTION=256x144,AUDIO="233"
+    https://manifest.googlevideo.com/vp9
+    """
+    let musicVideo = """
+    #EXTM3U
+    #EXT-X-STREAM-INF:BANDWIDTH=1248435,CODECS="avc1.4D401F,mp4a.40.2",RESOLUTION=1280x720,FRAME-RATE=25,AUDIO="234"
+    https://manifest.googlevideo.com/b
+    """
+
+    #expect(!Parser.hasWideVideo(master: albumArtOnly))
+    #expect(Parser.hasWideVideo(master: musicVideo))
+}
+
+@Test func queueRowsCountingViewsAreVideos() throws {
+    let response = try json("""
+    {"contents":[
+      {"playlistPanelVideoRenderer":{"videoId":"v","title":{"runs":[{"text":"Klip"}]},
+        "longBylineText":{"runs":[{"text":"Tulus"},{"text":" • "},{"text":"20 jt x ditonton"}]}}},
+      {"playlistPanelVideoRenderer":{"videoId":"s","title":{"runs":[{"text":"Lagu"}]},
+        "longBylineText":{"runs":[{"text":"Tulus"},{"text":" • "},{"text":"Manusia"},{"text":" • "},{"text":"2022"}]}}}]}
+    """)
+
+    let queue = Parser.watchQueue(response)
+
+    #expect(queue.map(\.isVideo) == [true, false])
+}

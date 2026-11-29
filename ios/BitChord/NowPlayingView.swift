@@ -214,13 +214,20 @@ struct NowPlayingView: View {
     }
 
     @ViewBuilder private func track(_ song: Song) -> some View {
-        Cover(url: song.artworkURL(size: 544), cornerRadius: 12)
-            .aspectRatio(1, contentMode: .fit)
-            .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
-            .scaleEffect(player.isPlaying ? 1 : 0.84)
-            .animation(reduceMotion ? nil : .spring(duration: 0.45, bounce: 0.25), value: player.isPlaying)
-            .padding(.top, 12)
-            .padding(.bottom, 32)
+        if player.isVideo {
+            VideoSurface()
+                .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
+                .padding(.top, 12)
+                .padding(.bottom, 32)
+        } else {
+            Cover(url: song.artworkURL(size: 544), cornerRadius: 12)
+                .aspectRatio(1, contentMode: .fit)
+                .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
+                .scaleEffect(player.isPlaying ? 1 : 0.84)
+                .animation(reduceMotion ? nil : .spring(duration: 0.45, bounce: 0.25), value: player.isPlaying)
+                .padding(.top, 12)
+                .padding(.bottom, 32)
+        }
 
         Text(song.title)
             .font(.title2.weight(.bold))

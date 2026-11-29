@@ -27,6 +27,8 @@ final class Player {
     @ObservationIgnored private var lyricsVideoId: String?
 
     var currentItem: AVPlayerItem? { player.currentItem }
+    var avPlayer: AVPlayer { player }
+    var isVideo: Bool { stream?.isVideo == true }
 
     var current: Song? { queue.indices.contains(index) ? queue[index] : nil }
     var upNext: ArraySlice<Song> { queue.indices.contains(index) ? queue[(index + 1)...] : [] }

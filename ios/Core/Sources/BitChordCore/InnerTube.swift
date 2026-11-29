@@ -12,6 +12,7 @@ public struct AudioStream: Sendable {
     public let codec: String
     public let kbps: Int?
     public let client: String
+    public var isVideo = false
 }
 
 public struct InnerTubeError: LocalizedError, Sendable {
@@ -194,6 +195,12 @@ public struct InnerTube: Sendable {
     private func hlsAudio(_ response: JSON, userAgent: String, client: String) async throws -> AudioStream? {
         guard let master = Parser.hlsManifest(response) else { return nil }
         let playlist = try await get(master, userAgent: userAgent)
+        if Parser.hasWideVideo(master: playlist) {
+            return AudioStream(
+                url: master, kind: .hls, headers: [:],
+                codec: "H.264 + AAC", kbps: nil, client: client, isVideo: true
+            )
+        }
         guard let audio = Parser.audioRendition(master: playlist) else { return nil }
         let (codec, kbps): (String, Int?) = switch audio.group {
         case 233: ("HE-AAC", 48)

@@ -99,21 +99,19 @@ struct Cover: View {
     var bordered = true
 
     var body: some View {
-        AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
-            if let image = phase.image {
-                image.resizable().scaledToFill()
-            } else {
-                Rectangle()
-                    .fill(placeholder)
-                    .overlay {
-                        if phase.error != nil || url == nil {
-                            Image(systemName: "music.note")
-                                .foregroundStyle(.secondary)
-                        }
+        Rectangle()
+            .fill(placeholder)
+            .overlay {
+                AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else if phase.error != nil || url == nil {
+                        Image(systemName: "music.note")
+                            .foregroundStyle(.secondary)
                     }
+                }
             }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .thumbnailBorder(bordered ? cornerRadius : nil)
         .accessibilityHidden(true)
     }
