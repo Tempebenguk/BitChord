@@ -1,0 +1,199 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+public struct AudioStream: Sendable {
+    public enum Kind: Sendable { case hls, progressive }
+
+    public let url: URL
+    public let kind: Kind
+    public let headers: [String: String]
+}
+
+public struct InnerTubeError: LocalizedError, Sendable {
+    public let message: String
+    public var errorDescription: String? { message }
+}
+
+public struct InnerTube: Sendable {
+    private static let musicBase = "https://music.youtube.com/youtubei/v1"
+    private static let playerURL = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false"
+
+    private static let webRemixVersion = "1.20260707.12.00"
+    private static let webUserAgent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
+
+    private static let visionUserAgent =
+        "Mozilla/5.0 (Apple Vision Pro; CPU OS 2_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/2.0 Safari/605.1.15"
+    private static let iosVersion = "21.26.4"
+    private static let iosUserAgent =
+        "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+
+    private static let aacItag = 140
+    private static let songsFilter = "EgWKAQIIAWoKEAkQChAFEAMQBA=="
+
+    public static let shared = InnerTube()
+
+    private let session: URLSession
+    private let language: String
+    private let region: String
+    private let visitor = Visitor()
+
+    public init(session: URLSession = .shared, locale: Locale = .current) {
+        self.session = session
+        language = locale.language.languageCode?.identifier ?? "en"
+        region = locale.region?.identifier ?? "US"
+    }
+
+    public func searchSongs(_ query: String) async throws -> [Song] {
+        let response = try await postMusic("search", ["query": query, "params": Self.songsFilter])
+        return Parser.searchSongs(response)
+    }
+
+    public func radio(for videoId: String) async throws -> [Song] {
+        let response = try await postMusic("next", [
+            "videoId": videoId,
+            "playlistId": "RDAMVM\(videoId)",
+            "isAudioOnly": true,
+        ])
+        return Parser.watchQueue(response)
+    }
+
+    public func stream(for videoId: String) async throws -> AudioStream {
+        var refusals: [String] = []
+
+        var vision = try await visionPlayer(videoId)
+        if Parser.refusal(vision) != nil {
+            await visitor.discard()
+            vision = try await visionPlayer(videoId)
+        }
+        if let refusal = Parser.refusal(vision) {
+            refusals.append(refusal)
+        } else if let stream = try await hlsAudio(vision, userAgent: Self.visionUserAgent) {
+            return stream
+        } else if let url = Parser.adaptiveURL(vision, itag: Self.aacItag) {
+            return AudioStream(url: url, kind: .progressive, headers: ["User-Agent": Self.visionUserAgent])
+        }
+
+        let ios = try await player(videoId, client: [
+            "clientName": "IOS",
+            "clientVersion": Self.iosVersion,
+            "deviceMake": "Apple",
+            "deviceModel": "iPhone16,2",
+            "osName": "iPhone",
+            "osVersion": "18.3.2.22D82",
+        ], headers: [
+            "User-Agent": Self.iosUserAgent,
+            "X-YouTube-Client-Name": "5",
+            "X-YouTube-Client-Version": Self.iosVersion,
+        ])
+        if let refusal = Parser.refusal(ios) {
+            refusals.append(refusal)
+        } else if let stream = try await hlsAudio(ios, userAgent: Self.iosUserAgent) {
+            return stream
+        }
+
+        throw InnerTubeError(message: refusals.first ?? "YouTube offered no stream this app can play.")
+    }
+
+    private func visionPlayer(_ videoId: String) async throws -> JSON {
+        try await player(videoId, client: [
+            "clientName": "VISIONOS",
+            "clientVersion": "0.1",
+            "osName": "VISION_OS",
+            "deviceModel": "RealityDevice14,1",
+            "platform": "MOBILE",
+        ], headers: ["User-Agent": Self.visionUserAgent])
+    }
+
+    private func hlsAudio(_ response: JSON, userAgent: String) async throws -> AudioStream? {
+        guard let master = Parser.hlsManifest(response) else { return nil }
+        let playlist = try await get(master, userAgent: userAgent)
+        return Parser.audioPlaylist(master: playlist).map { AudioStream(url: $0, kind: .hls, headers: [:]) }
+    }
+
+    private func player(_ videoId: String, client: [String: String], headers: [String: String]) async throws -> JSON {
+        try await post(Self.playerURL, headers: headers, body: [
+            "context": ["client": await clientContext(client)],
+            "videoId": videoId,
+            "contentCheckOk": true,
+            "racyCheckOk": true,
+        ])
+    }
+
+    private func postMusic(_ endpoint: String, _ fields: JSON) async throws -> JSON {
+        var body = fields
+        body["context"] = ["client": await clientContext([
+            "clientName": "WEB_REMIX",
+            "clientVersion": Self.webRemixVersion,
+        ])]
+        return try await post("\(Self.musicBase)/\(endpoint)?prettyPrint=false", headers: [
+            "User-Agent": Self.webUserAgent,
+            "Origin": "https://music.youtube.com",
+            "Referer": "https://music.youtube.com/",
+            "X-YouTube-Client-Name": "67",
+            "X-YouTube-Client-Version": Self.webRemixVersion,
+        ], body: body)
+    }
+
+    private func clientContext(_ client: [String: String]) async -> [String: String] {
+        var context = client
+        context["hl"] = language
+        context["gl"] = region
+        context["visitorData"] = try? await visitor.id(minting: mintVisitorID)
+        return context
+    }
+
+    @Sendable private func mintVisitorID() async throws -> String {
+        var request = URLRequest(url: URL(string: "https://www.youtube.com/sw.js_data")!, timeoutInterval: 20)
+        request.setValue(Self.webUserAgent, forHTTPHeaderField: "User-Agent")
+        let body = String(decoding: try await send(request), as: UTF8.self)
+        guard let range = body.range(of: #"Cg[A-Za-z0-9_%-]{40,}"#, options: .regularExpression) else {
+            throw InnerTubeError(message: "YouTube gave no visitor id.")
+        }
+        return String(body[range])
+    }
+
+    private func post(_ url: String, headers: [String: String], body: JSON) async throws -> JSON {
+        guard let target = URL(string: url) else { throw InnerTubeError(message: "Bad URL: \(url)") }
+        var request = URLRequest(url: target, timeoutInterval: 20)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let data = try await send(request)
+        guard let json = try JSONSerialization.jsonObject(with: data) as? JSON else {
+            throw InnerTubeError(message: "YouTube answered with something other than JSON.")
+        }
+        return json
+    }
+
+    private func get(_ url: URL, userAgent: String) async throws -> String {
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        return String(decoding: try await send(request), as: UTF8.self)
+    }
+
+    private func send(_ request: URLRequest) async throws -> Data {
+        let (data, response) = try await session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else {
+            throw InnerTubeError(message: "YouTube answered HTTP \(status).")
+        }
+        return data
+    }
+}
+
+private actor Visitor {
+    private var current: String?
+
+    func id(minting mint: @Sendable () async throws -> String) async throws -> String {
+        if let current { return current }
+        let fresh = try await mint()
+        current = fresh
+        return fresh
+    }
+
+    func discard() { current = nil }
+}

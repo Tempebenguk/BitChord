@@ -1,0 +1,7 @@
+BitChord.xcodeproj/
+BitChord/Info.plist
+
+build/
+Core/.build/
+Payload/
+*.ipa
