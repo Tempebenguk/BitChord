@@ -1,6 +1,6 @@
 # BitChord for iOS
 
-A native SwiftUI + AVFoundation client. Version 0.3 has Home (the same shelves as the Android app: FEmusic_home plus new releases and Explore, with the same de-duplication), album, playlist and artist pages, search, Google sign-in, and the player: radio queue, audio output picker (AirPlay, Bluetooth, the phone), background playback and lock-screen controls. English and Indonesian, following the phone's language. Requires iOS 17 or later.
+A native SwiftUI + AVFoundation client. Version 0.4 has Home (the same shelves as the Android app: FEmusic_home plus new releases and Explore, with the same de-duplication), album, playlist and artist pages, search, Google sign-in, and the player: radio queue, synced lyrics (YouTube Music, then LRCLIB, as on Android), an Audio output sheet with the device picker, volume and an Audio Pipeline view, background playback and lock-screen controls. English and Indonesian, following the phone's language. Requires iOS 17 or later.
 
 | Folder | What it is |
 |---|---|
@@ -56,4 +56,4 @@ Like the Android app, BitChord shows Google's own sign-in page (`LoginView.swift
 
 ## Not ported yet
 
-The Android app does much more. Not in 0.3: the library, account and channel switching, Top Picks, Find Your Mood, Explore and Radio tabs, long-press menus, lyrics, downloads, crossfade and Automix, Spotify, Discord, scrobbling, CarPlay.
+The Android app does much more. Not in 0.4: the library, account and channel switching, Top Picks, Find Your Mood, Explore and Radio tabs, long-press menus, word-synced lyrics and the other lyrics providers, downloads, crossfade and Automix, Spotify, Discord, scrobbling, CarPlay.

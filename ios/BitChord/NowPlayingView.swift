@@ -1,4 +1,3 @@
-import AVKit
 import BitChordCore
 import SwiftUI
 
@@ -87,23 +86,50 @@ struct NowPlayingView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scrubbing: Double?
+    @State private var showsLyrics = false
+    @State private var showsOutput = false
+    @State private var pendingQueueScroll = false
+
+    private static let upNextAnchor = "up-next"
 
     var body: some View {
+        Group {
+            if showsLyrics, let song = player.current {
+                lyricsLayout(song)
+            } else {
+                coverLayout
+            }
+        }
+        .foregroundStyle(.white, .white.opacity(0.75))
+        .tint(.white)
+        .background(backdrop.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        .presentationDragIndicator(.visible)
+        .sheet(isPresented: $showsOutput) {
+            AudioOutputSheet()
+        }
+    }
+
+    private var closeButton: some View {
+        Button { dismiss() } label: {
+            Image(systemName: "chevron.down")
+                .font(.title3.weight(.semibold))
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("Close player")
+        .padding(.leading, -10)
+    }
+
+    private var coverLayout: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Button { dismiss() } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.title3.weight(.semibold))
-                            .frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("Close player")
-                    .padding(.leading, -10)
-
+                    closeButton
                     if let song = player.current {
                         track(song)
-                        outputRow { withAnimation { proxy.scrollTo(Self.upNextAnchor, anchor: .top) } }
-                            .padding(.top, 20)
+                        scrubber.padding(.top, 24)
+                        controls.padding(.top, 8)
+                        bottomRow.padding(.top, 20)
                         upNext
                     } else {
                         ContentUnavailableView("Nothing is playing", systemImage: "music.note")
@@ -113,40 +139,77 @@ struct NowPlayingView: View {
                 .padding(.bottom, 32)
             }
             .scrollIndicators(.hidden)
-            .foregroundStyle(.white, .white.opacity(0.75))
-            .tint(.white)
-            .background(backdrop.ignoresSafeArea())
-            .environment(\.colorScheme, .dark)
-            .presentationDragIndicator(.visible)
+            .task(id: pendingQueueScroll) {
+                guard pendingQueueScroll else { return }
+                try? await Task.sleep(for: .milliseconds(60))
+                withAnimation { proxy.scrollTo(Self.upNextAnchor, anchor: .top) }
+                pendingQueueScroll = false
+            }
         }
     }
 
-    private static let upNextAnchor = "up-next"
+    private func lyricsLayout(_ song: Song) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            closeButton
+            HStack(spacing: 12) {
+                Cover(url: song.artworkURL(size: 160), cornerRadius: 8)
+                    .frame(width: 56, height: 56)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(song.title).font(.bcTitle).lineLimit(1)
+                    Text(song.artist).font(.bcBody).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+            LyricsView()
+                .frame(maxHeight: .infinity)
+            scrubber
+            controls.padding(.top, 4)
+            bottomRow.padding(.top, 12)
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 12)
+    }
 
-    private func outputRow(showQueue: @escaping () -> Void) -> some View {
+    private var bottomRow: some View {
         VStack(spacing: 6) {
             HStack {
-                Color.clear.frame(width: 44, height: 44)
+                Button { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { showsLyrics.toggle() } } label: {
+                    Image(systemName: showsLyrics ? "quote.bubble.fill" : "quote.bubble")
+                        .font(.system(size: 20, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(showsLyrics ? Text("Close lyrics") : Text("Lyrics"))
                 Spacer()
-                RoutePicker()
-                    .frame(width: 44, height: 40)
-                    .padding(.horizontal, 10)
-                    .background(Capsule().fill(.white.opacity(0.14)))
-                    .accessibilityLabel("Audio output")
+                Button { showsOutput = true } label: {
+                    Image(systemName: player.output.symbol == "iphone" ? "airplayaudio" : player.output.symbol)
+                        .font(.system(size: 18, weight: .semibold))
+                        .frame(width: 64, height: 40)
+                        .background(Capsule().fill(.white.opacity(0.14)))
+                }
+                .accessibilityLabel("Audio output")
                 Spacer()
-                Button(action: showQueue) {
+                Button {
+                    if showsLyrics {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { showsLyrics = false }
+                    }
+                    pendingQueueScroll = true
+                } label: {
                     Image(systemName: "list.bullet")
                         .font(.system(size: 20, weight: .semibold))
                         .frame(width: 44, height: 44)
                 }
-                .buttonStyle(.plain)
                 .accessibilityLabel("Up Next")
             }
-            Label(player.output.name, systemImage: player.output.symbol)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .accessibilityLabel(Text("Playing on \(player.output.name)"))
+            .buttonStyle(.plain)
+            Button { showsOutput = true } label: {
+                Text(player.output.name)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Playing on \(player.output.name)"))
         }
     }
 
@@ -177,9 +240,6 @@ struct NowPlayingView: View {
             }
             .padding(.top, 16)
         }
-
-        scrubber.padding(.top, 24)
-        controls.padding(.top, 8)
     }
 
     private var scrubber: some View {
@@ -233,9 +293,9 @@ struct NowPlayingView: View {
     @ViewBuilder private var upNext: some View {
         Text("Up Next")
             .font(.title3.weight(.bold))
-            .id(Self.upNextAnchor)
             .padding(.top, 40)
             .padding(.bottom, 8)
+            .id(Self.upNextAnchor)
 
         if !player.upNext.isEmpty {
             LazyVStack(spacing: 0) {
@@ -277,17 +337,4 @@ struct NowPlayingView: View {
         return LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: player.artworkTint)
     }
-}
-
-struct RoutePicker: UIViewRepresentable {
-    func makeUIView(context: Context) -> AVRoutePickerView {
-        let picker = AVRoutePickerView()
-        picker.tintColor = .white
-        picker.activeTintColor = .white
-        picker.prioritizesVideoDevices = false
-        picker.backgroundColor = .clear
-        return picker
-    }
-
-    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }

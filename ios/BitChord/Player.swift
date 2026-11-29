@@ -19,6 +19,14 @@ final class Player {
     private(set) var output = AudioOutput(name: "", symbol: "iphone")
 
     enum RadioState { case idle, loading, failed }
+    enum LyricsState { case idle, loading, loaded(Lyrics), missing }
+
+    private(set) var stream: AudioStream?
+    private(set) var lyrics: LyricsState = .idle
+    @ObservationIgnored private var lyricsTask: Task<Void, Never>?
+    @ObservationIgnored private var lyricsVideoId: String?
+
+    var currentItem: AVPlayerItem? { player.currentItem }
 
     var current: Song? { queue.indices.contains(index) ? queue[index] : nil }
     var upNext: ArraySlice<Song> { queue.indices.contains(index) ? queue[(index + 1)...] : [] }
@@ -86,6 +94,19 @@ final class Player {
         }
     }
 
+    func loadLyricsIfNeeded() {
+        guard let song = current, lyricsVideoId != song.videoId else { return }
+        lyricsVideoId = song.videoId
+        lyrics = .loading
+        lyricsTask?.cancel()
+        let length = Double(song.durationSeconds ?? Int(duration))
+        lyricsTask = Task {
+            let found = await api.lyrics(for: song, duration: length)
+            guard !Task.isCancelled, current?.videoId == song.videoId else { return }
+            lyrics = found.map(LyricsState.loaded) ?? .missing
+        }
+    }
+
     func retryRadio() {
         loadRadio()
     }
@@ -141,12 +162,21 @@ final class Player {
         isPlaying = true
         isBuffering = true
         retriedCurrentItem = isRetry
-        if !isRetry { fetchArtwork(for: song) }
+        if !isRetry {
+            fetchArtwork(for: song)
+            stream = nil
+            if lyricsVideoId != song.videoId {
+                lyricsTask?.cancel()
+                lyricsVideoId = nil
+                lyrics = .idle
+            }
+        }
         updateNowPlaying()
 
         loadTask = Task {
             do {
                 let stream = try await api.stream(for: song.videoId)
+                self.stream = stream
                 try Task.checkCancellation()
                 let options: [String: Any]? = stream.headers.isEmpty
                     ? nil
@@ -203,7 +233,7 @@ final class Player {
             Task { @MainActor [weak self] in self?.controlStatusChanged() }
         }
         timeObserver = player.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
+            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
             queue: .main
         ) { [weak self] time in
             MainActor.assumeIsolated { self?.elapsed = time.seconds.isFinite ? time.seconds : 0 }

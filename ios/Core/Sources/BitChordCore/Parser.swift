@@ -102,14 +102,17 @@ enum Parser {
     }
 
     static func audioPlaylist(master: String) -> URL? {
+        audioRendition(master: master)?.url
+    }
+
+    static func audioRendition(master: String) -> (group: Int, url: URL)? {
         master.split(whereSeparator: \.isNewline)
             .filter { $0.hasPrefix("#EXT-X-MEDIA:") && $0.contains("TYPE=AUDIO") }
             .compactMap { line -> (group: Int, url: URL)? in
                 guard let uri = attribute("URI", in: line).flatMap(URL.init(string:)) else { return nil }
                 return (Int(attribute("GROUP-ID", in: line) ?? "") ?? 0, uri)
             }
-            .max { $0.group < $1.group }?
-            .url
+            .max { $0.group < $1.group }
     }
 
     private static func attribute(_ name: String, in line: Substring) -> String? {

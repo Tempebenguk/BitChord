@@ -9,6 +9,9 @@ public struct AudioStream: Sendable {
     public let url: URL
     public let kind: Kind
     public let headers: [String: String]
+    public let codec: String
+    public let kbps: Int?
+    public let client: String
 }
 
 public struct InnerTubeError: LocalizedError, Sendable {
@@ -32,11 +35,12 @@ public struct InnerTube: Sendable {
         "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
 
     private static let aacItag = 140
+    private static let androidMusicVersion = "7.21.50"
     private static let songsFilter = "EgWKAQIIAWoKEAkQChAFEAMQBA=="
 
     public static let shared = InnerTube()
 
-    private let session: URLSession
+    let session: URLSession
     private let language: String
     private let region: String
     private let visitor = Visitor()
@@ -147,10 +151,13 @@ public struct InnerTube: Sendable {
         }
         if let refusal = Parser.refusal(vision) {
             refusals.append(refusal)
-        } else if let stream = try await hlsAudio(vision, userAgent: Self.visionUserAgent) {
+        } else if let stream = try await hlsAudio(vision, userAgent: Self.visionUserAgent, client: "VISIONOS") {
             return stream
         } else if let url = Parser.adaptiveURL(vision, itag: Self.aacItag) {
-            return AudioStream(url: url, kind: .progressive, headers: ["User-Agent": Self.visionUserAgent])
+            return AudioStream(
+                url: url, kind: .progressive, headers: ["User-Agent": Self.visionUserAgent],
+                codec: "AAC-LC", kbps: 128, client: "VISIONOS"
+            )
         }
 
         let ios = try await player(videoId, client: [
@@ -167,7 +174,7 @@ public struct InnerTube: Sendable {
         ])
         if let refusal = Parser.refusal(ios) {
             refusals.append(refusal)
-        } else if let stream = try await hlsAudio(ios, userAgent: Self.iosUserAgent) {
+        } else if let stream = try await hlsAudio(ios, userAgent: Self.iosUserAgent, client: "IOS") {
             return stream
         }
 
@@ -184,10 +191,31 @@ public struct InnerTube: Sendable {
         ], headers: ["User-Agent": Self.visionUserAgent])
     }
 
-    private func hlsAudio(_ response: JSON, userAgent: String) async throws -> AudioStream? {
+    private func hlsAudio(_ response: JSON, userAgent: String, client: String) async throws -> AudioStream? {
         guard let master = Parser.hlsManifest(response) else { return nil }
         let playlist = try await get(master, userAgent: userAgent)
-        return Parser.audioPlaylist(master: playlist).map { AudioStream(url: $0, kind: .hls, headers: [:]) }
+        guard let audio = Parser.audioRendition(master: playlist) else { return nil }
+        let (codec, kbps): (String, Int?) = switch audio.group {
+        case 233: ("HE-AAC", 48)
+        case 234: ("AAC-LC", 128)
+        default: ("AAC", nil)
+        }
+        return AudioStream(url: audio.url, kind: .hls, headers: [:], codec: codec, kbps: kbps, client: client)
+    }
+
+    func postMobile(_ endpoint: String, _ fields: JSON) async throws -> JSON {
+        var body = fields
+        var client: JSON = await clientContext([
+            "clientName": "ANDROID_MUSIC",
+            "clientVersion": Self.androidMusicVersion,
+        ])
+        client["androidSdkVersion"] = 34
+        body["context"] = ["client": client]
+        return try await post("\(Self.musicBase)/\(endpoint)?prettyPrint=false", headers: [
+            "User-Agent": "com.google.android.apps.youtube.music/\(Self.androidMusicVersion) (Linux; U; Android 14) gzip",
+            "X-YouTube-Client-Name": "21",
+            "X-YouTube-Client-Version": Self.androidMusicVersion,
+        ], body: body)
     }
 
     private func player(_ videoId: String, client: [String: String], headers: [String: String]) async throws -> JSON {
@@ -199,7 +227,7 @@ public struct InnerTube: Sendable {
         ])
     }
 
-    private func postMusic(_ endpoint: String, _ fields: JSON, query: String = "", signed: Bool = true) async throws -> JSON {
+    func postMusic(_ endpoint: String, _ fields: JSON, query: String = "", signed: Bool = true) async throws -> JSON {
         let credentials = signed ? await auth.credentials : nil
         var body = fields
         var context: JSON = ["client": await clientContext([
