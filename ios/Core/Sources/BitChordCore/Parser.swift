@@ -9,13 +9,16 @@ extension Dictionary where Key == String, Value == Any {
 }
 
 enum Parser {
-    private static let typeWords: Set<String> = ["song", "video", "episode"]
+    static let typeWords: Set<String> = [
+        "song", "video", "album", "single", "ep", "artist", "playlist", "podcast", "episode",
+        "lagu", "artis",
+    ]
 
     static func searchSongs(_ response: JSON) -> [Song] {
-        unique(collect("musicResponsiveListItemRenderer", in: response).compactMap(listItem))
+        unique(collect("musicResponsiveListItemRenderer", in: response).compactMap { listItem($0) })
     }
 
-    private static func listItem(_ renderer: JSON) -> Song? {
+    static func listItem(_ renderer: JSON, credit: String? = nil) -> Song? {
         let playEndpoint = renderer.obj("overlay")?.obj("musicItemThumbnailOverlayRenderer")?.obj("content")?
             .obj("musicPlayButtonRenderer")?.obj("playNavigationEndpoint")?.obj("watchEndpoint")
         guard let videoId = renderer.obj("playlistItemData")?.str("videoId") ?? playEndpoint?.str("videoId") else {
@@ -27,20 +30,25 @@ enum Parser {
         let title = text(columns.first)
         guard !title.isEmpty else { return nil }
 
-        let subtitleRuns = columns.count > 1 ? columns[1].arr("runs").compactMap { $0 as? JSON } : []
+        let subtitleRuns = columns.count > 1 ? runs(columns[1]) : []
         let parts = text(columns.count > 1 ? columns[1] : nil)
             .components(separatedBy: " • ")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
-        let artist = parts.first { !typeWords.contains($0.lowercased()) && !isDuration($0) }
+        let rowType = parts.first { typeWords.contains($0.lowercased()) }?.lowercased()
+        let artist = parts.first { !typeWords.contains($0.lowercased()) && !isDuration($0) && !isTally($0) }
+        let fixed = renderer.arr("fixedColumns").compactMap {
+            ($0 as? JSON)?.obj("musicResponsiveListItemFixedColumnRenderer")?.obj("text")
+        }.map(text)
+        let thumbnails = renderer.obj("thumbnail")?.obj("musicThumbnailRenderer")?.obj("thumbnail")
         return Song(
             videoId: videoId,
             title: title,
-            artist: artist ?? "Unknown artist",
+            artist: artist ?? credit ?? "Unknown artist",
             album: runText(subtitleRuns, pageType: "MUSIC_PAGE_TYPE_ALBUM"),
-            durationText: parts.last.flatMap { isDuration($0) ? $0 : nil },
-            thumbnailURL: lastThumbnail(
-                renderer.obj("thumbnail")?.obj("musicThumbnailRenderer")?.obj("thumbnail")
-            )
+            durationText: parts.last.flatMap { isDuration($0) ? $0 : nil } ?? fixed.first(where: isDuration),
+            thumbnailURL: lastThumbnail(thumbnails),
+            isVideo: rowType == "video" || isWide(thumbnails)
         )
     }
 
@@ -52,8 +60,8 @@ enum Parser {
         guard let videoId = renderer.str("videoId") else { return nil }
         let title = text(renderer.obj("title"))
         guard !title.isEmpty else { return nil }
-        let runs = renderer.obj("longBylineText")?.arr("runs").compactMap { $0 as? JSON } ?? []
-        let artist = runs.prefix { !($0.str("text") ?? "").contains("•") }
+        let byline = runs(renderer.obj("longBylineText"))
+        let artist = byline.prefix { !($0.str("text") ?? "").contains("•") }
             .compactMap { $0.str("text") }
             .joined()
             .trimmingCharacters(in: .whitespaces)
@@ -62,10 +70,17 @@ enum Parser {
             videoId: videoId,
             title: title,
             artist: artist.isEmpty ? "Unknown artist" : artist,
-            album: runText(runs, pageType: "MUSIC_PAGE_TYPE_ALBUM"),
+            album: runText(byline, pageType: "MUSIC_PAGE_TYPE_ALBUM"),
             durationText: duration.isEmpty ? nil : duration,
             thumbnailURL: lastThumbnail(renderer.obj("thumbnail"))
         )
+    }
+
+    static func artist(fromSubtitle subtitle: String) -> String {
+        subtitle.components(separatedBy: " • ")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty && !typeWords.contains($0.lowercased()) && !isTally($0) && !isDuration($0) }
+            ?? subtitle
     }
 
     static func refusal(_ response: JSON) -> String? {
@@ -119,26 +134,49 @@ enum Parser {
         return found
     }
 
-    private static func text(_ node: JSON?) -> String {
-        node?.arr("runs").compactMap { ($0 as? JSON)?.str("text") }.joined() ?? ""
+    static func runs(_ node: JSON?) -> [JSON] {
+        node?.arr("runs").compactMap { $0 as? JSON } ?? []
     }
 
-    private static func runText(_ runs: [JSON], pageType: String) -> String? {
-        runs.first {
-            $0.obj("navigationEndpoint")?.obj("browseEndpoint")?.obj("browseEndpointContextSupportedConfigs")?
-                .obj("browseEndpointContextMusicConfig")?.str("pageType") == pageType
-        }?.str("text")
+    static func text(_ node: JSON?) -> String {
+        runs(node).compactMap { $0.str("text") }.joined()
     }
 
-    private static func lastThumbnail(_ node: JSON?) -> URL? {
+    static func pageType(_ run: JSON) -> String? {
+        run.obj("navigationEndpoint")?.obj("browseEndpoint")?.obj("browseEndpointContextSupportedConfigs")?
+            .obj("browseEndpointContextMusicConfig")?.str("pageType")
+    }
+
+    static func runText(_ runs: [JSON], pageType type: String) -> String? {
+        runs.first { pageType($0) == type }?.str("text")
+    }
+
+    static func lastThumbnail(_ node: JSON?) -> URL? {
         (node?.arr("thumbnails").last as? JSON)?.str("url").flatMap(URL.init(string:))
     }
 
-    private static func isDuration(_ text: String) -> Bool {
-        text.range(of: #"^\d+(:\d{2}){1,2}$"#, options: .regularExpression) != nil
+    static func isWide(_ node: JSON?) -> Bool {
+        guard
+            let last = node?.arr("thumbnails").last as? JSON,
+            let width = (last["width"] as? NSNumber)?.doubleValue,
+            let height = (last["height"] as? NSNumber)?.doubleValue,
+            width > 0, height > 0
+        else { return false }
+        return !(0.85...1.15).contains(width / height)
     }
 
-    private static func unique(_ songs: [Song]) -> [Song] {
+    static func isDuration(_ text: String) -> Bool {
+        text.range(of: #"^\d+([:.]\d{2}){1,2}$"#, options: .regularExpression) != nil
+    }
+
+    static func isTally(_ text: String) -> Bool {
+        text.range(
+            of: #"^[\d.,]+\s*(rb|jt|m|k|b)?\s+(x\s+)?(plays|views|likes|songs|tracks|subscribers|pemutaran|ditonton|penayangan|lagu|pelanggan|audiens)\b"#,
+            options: [.regularExpression, .caseInsensitive]
+        ) != nil
+    }
+
+    static func unique(_ songs: [Song]) -> [Song] {
         var seen = Set<String>()
         return songs.filter { seen.insert($0.videoId).inserted }
     }

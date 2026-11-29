@@ -6,6 +6,28 @@ import FoundationNetworking
 @testable import BitChordCore
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["BITCHORD_LIVE"] == "1"))
+func homeAlbumAndArtistLoadFromYouTube() async throws {
+    let api = InnerTube(locale: Locale(identifier: "id_ID"))
+
+    let home = try await api.home()
+    #expect(home.shelves.count >= 4)
+    #expect(Set(home.shelves.map { $0.title.lowercased() }).count == home.shelves.count)
+
+    let album = try await api.release("MPREb_7FNmIeIV9kf")
+    #expect(album.title == "Manusia")
+    #expect(album.credit == "Tulus")
+    #expect(album.songs.count == 10)
+    #expect(album.songs.allSatisfy { $0.artist == "Tulus" && $0.durationSeconds != nil })
+
+    let artist = try await api.artist("UC_DHlXllTSMB8pTC38_leFg")
+    #expect(artist.name == "Tulus")
+    #expect(!artist.songs.isEmpty)
+    #expect(artist.topRelease != nil)
+    let top = try await api.release(try #require(artist.moreSongsId))
+    #expect(top.songs.count > artist.songs.count)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["BITCHORD_LIVE"] == "1"))
 func searchRadioAndStreamWorkAgainstYouTube() async throws {
     let api = InnerTube(locale: Locale(identifier: "id_ID"))
 

@@ -1,11 +1,11 @@
 # BitChord for iOS
 
-A native SwiftUI + AVFoundation client. Version 0.1 covers the core loop: search YouTube Music, play a track, and keep going on the radio YouTube Music builds from it, with background playback and lock-screen controls. Requires iOS 17 or later.
+A native SwiftUI + AVFoundation client. Version 0.2 has Home (the same shelves as the Android app: FEmusic_home plus new releases and Explore, with the same de-duplication), album, playlist and artist pages, search, and the player: radio queue, background playback and lock-screen controls. English and Indonesian, following the phone's language. Requires iOS 17 or later.
 
 | Folder | What it is |
 |---|---|
 | `Core/` | `BitChordCore`, a Swift package: InnerTube requests, response parsing, stream selection. No UIKit, so it builds and tests on Linux too. |
-| `BitChord/` | The app: player, search, Now Playing. |
+| `BitChord/` | The app: Home, album/playlist/artist pages, search, player. `id.lproj` holds the Indonesian strings, taken from the Android app's `values-id`. |
 | `project.yml` | XcodeGen spec. The `.xcodeproj` is generated from it and is not committed. |
 
 ## How a track plays
@@ -52,4 +52,4 @@ BitChord cannot go through the App Store: a third-party YouTube Music client is 
 
 ## Not ported yet
 
-The Android app does much more. Not in 0.1: Google sign-in and the library, lyrics, downloads, crossfade and Automix, home and browse pages, Spotify, Discord, scrobbling, CarPlay.
+The Android app does much more. Not in 0.2: Google sign-in and the library, Top Picks, Find Your Mood, Explore and Radio tabs, long-press menus, lyrics, downloads, crossfade and Automix, Spotify, Discord, scrobbling, CarPlay.

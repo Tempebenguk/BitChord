@@ -77,7 +77,7 @@ struct PlayPauseButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+        .accessibilityLabel(player.isPlaying ? Text("Pause") : Text("Play"))
     }
 }
 

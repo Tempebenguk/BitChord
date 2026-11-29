@@ -60,6 +60,70 @@ public struct InnerTube: Sendable {
         return Parser.watchQueue(response)
     }
 
+    public func home() async throws -> HomeFeed {
+        async let core = homePage("FEmusic_home")
+        async let releases = try? homePage("FEmusic_new_releases")
+        async let explore = try? homePage("FEmusic_explore")
+        let feed = try await core
+        var shelves = feed.shelves.withoutRepeats(of: [])
+        for supplement in await [releases, explore] {
+            guard let supplement else { continue }
+            shelves += supplement.shelves.withoutRepeats(of: shelves)
+        }
+        return HomeFeed(shelves: shelves, continuation: feed.continuation)
+    }
+
+    private func homePage(_ browseId: String) async throws -> HomeFeed {
+        let response = try await browse(browseId)
+        return HomeFeed(shelves: Parser.home(response), continuation: Parser.continuationToken(response))
+    }
+
+    public func moreHome(_ token: String, after shown: [Shelf]) async throws -> HomeFeed {
+        let response = try await browseContinuation(token)
+        return HomeFeed(
+            shelves: Parser.homeContinuation(response).withoutRepeats(of: shown),
+            continuation: Parser.continuationToken(response)
+        )
+    }
+
+    public func release(_ browseId: String) async throws -> ReleasePage {
+        let response = try await browse(browseId)
+        guard let page = Parser.release(response, browseId: browseId) else {
+            throw InnerTubeError(message: "YouTube Music sent an empty page.")
+        }
+        guard page.isAlbum, let playlistId = Parser.albumPlaylistId(response) else { return page }
+        let id = playlistId.hasPrefix("VL") ? playlistId : "VL\(playlistId)"
+        guard let playlist = try? await browse(id) else { return page }
+        let listing = SongPage(songs: Parser.songs(playlist, credit: page.credit), continuation: Parser.continuationToken(playlist))
+        guard listing.songs.count >= page.songs.count || listing.continuation != nil else { return page }
+        return page.replacingSongs(with: listing)
+    }
+
+    public func moreSongs(_ token: String, credit: String? = nil) async throws -> SongPage {
+        let response = try await browseContinuation(token)
+        return SongPage(songs: Parser.songs(response, credit: credit), continuation: Parser.continuationToken(response))
+    }
+
+    public func artist(_ browseId: String) async throws -> ArtistPage {
+        guard let page = Parser.artist(try await browse(browseId), browseId: browseId) else {
+            throw InnerTubeError(message: "YouTube Music sent an empty page.")
+        }
+        return page
+    }
+
+    private func browse(_ browseId: String) async throws -> JSON {
+        try await postMusic("browse", ["browseId": browseId])
+    }
+
+    private func browseContinuation(_ token: String) async throws -> JSON {
+        let encoded = token.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? token
+        return try await postMusic(
+            "browse",
+            ["continuation": token],
+            query: "&ctoken=\(encoded)&continuation=\(encoded)&type=next"
+        )
+    }
+
     public func stream(for videoId: String) async throws -> AudioStream {
         var refusals: [String] = []
 
@@ -122,13 +186,13 @@ public struct InnerTube: Sendable {
         ])
     }
 
-    private func postMusic(_ endpoint: String, _ fields: JSON) async throws -> JSON {
+    private func postMusic(_ endpoint: String, _ fields: JSON, query: String = "") async throws -> JSON {
         var body = fields
         body["context"] = ["client": await clientContext([
             "clientName": "WEB_REMIX",
             "clientVersion": Self.webRemixVersion,
         ])]
-        return try await post("\(Self.musicBase)/\(endpoint)?prettyPrint=false", headers: [
+        return try await post("\(Self.musicBase)/\(endpoint)?prettyPrint=false\(query)", headers: [
             "User-Agent": Self.webUserAgent,
             "Origin": "https://music.youtube.com",
             "Referer": "https://music.youtube.com/",

@@ -1,6 +1,7 @@
 name: BitChord
 options:
   bundleIdPrefix: com.music.bitchord
+  developmentLanguage: en
   deploymentTarget:
     iOS: "17.0"
 packages:
@@ -18,7 +19,8 @@ targets:
       path: BitChord/Info.plist
       properties:
         CFBundleDisplayName: BitChord
-        CFBundleShortVersionString: "0.1.0"
+        CFBundleShortVersionString: "0.2.0"
+        CFBundleLocalizations: [en, id]
         CFBundleVersion: "1"
         UIBackgroundModes: [audio]
         UILaunchScreen: {}

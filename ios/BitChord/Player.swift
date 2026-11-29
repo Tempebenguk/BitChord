@@ -53,6 +53,12 @@ final class Player {
         load()
     }
 
+    func playShuffled(_ songs: [Song]) {
+        let shuffled = songs.shuffled()
+        guard let first = shuffled.first else { return }
+        play(first, in: shuffled)
+    }
+
     func jump(to song: Song) {
         guard let position = queue.firstIndex(of: song) else { return }
         index = position
