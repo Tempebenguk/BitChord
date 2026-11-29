@@ -4,6 +4,7 @@ import SwiftUI
 @main
 struct BitChordApp: App {
     @State private var player = Player()
+    @State private var accounts = AccountStore()
 
     init() {
         URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 256 << 20)
@@ -13,6 +14,7 @@ struct BitChordApp: App {
         WindowGroup {
             RootView()
                 .environment(player)
+                .environment(accounts)
                 .tint(.brand)
         }
     }

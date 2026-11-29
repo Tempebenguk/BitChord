@@ -16,6 +16,7 @@ final class Player {
     private(set) var artworkTint: UIColor?
     private(set) var errorMessage: String?
     private(set) var radio: RadioState = .idle
+    private(set) var output = AudioOutput(name: "", symbol: "iphone")
 
     enum RadioState { case idle, loading, failed }
 
@@ -34,6 +35,7 @@ final class Player {
     @ObservationIgnored private var retriedCurrentItem = false
 
     init() {
+        output = .current
         player.automaticallyWaitsToMinimizeStalling = true
         observePlayer()
         configureRemoteCommands()
@@ -217,6 +219,11 @@ final class Player {
             }
         })
         observers.append(center.addObserver(
+            forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.output = AudioOutput.current }
+        })
+        observers.append(center.addObserver(
             forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
         ) { [weak self] note in
             let info = note.userInfo
@@ -316,6 +323,33 @@ final class Player {
             let position = event.positionTime
             Task { @MainActor in self?.seek(to: position) }
             return .success
+        }
+    }
+}
+
+struct AudioOutput: Equatable {
+    let name: String
+    let symbol: String
+
+    @MainActor static var current: AudioOutput {
+        guard let port = AVAudioSession.sharedInstance().currentRoute.outputs.first else {
+            return AudioOutput(name: UIDevice.current.model, symbol: "iphone")
+        }
+        switch port.portType {
+        case .builtInSpeaker, .builtInReceiver:
+            return AudioOutput(name: UIDevice.current.model, symbol: "iphone")
+        case .bluetoothA2DP, .bluetoothHFP, .bluetoothLE:
+            return AudioOutput(name: port.portName, symbol: "headphones")
+        case .headphones, .usbAudio:
+            return AudioOutput(name: port.portName, symbol: "headphones")
+        case .airPlay:
+            return AudioOutput(name: port.portName, symbol: "airplayaudio")
+        case .carAudio:
+            return AudioOutput(name: port.portName, symbol: "car.fill")
+        case .HDMI:
+            return AudioOutput(name: port.portName, symbol: "tv")
+        default:
+            return AudioOutput(name: port.portName, symbol: "speaker.wave.2.fill")
         }
     }
 }

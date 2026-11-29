@@ -17,6 +17,7 @@ public struct InnerTubeError: LocalizedError, Sendable {
 }
 
 public struct InnerTube: Sendable {
+    private static let musicOrigin = "https://music.youtube.com"
     private static let musicBase = "https://music.youtube.com/youtubei/v1"
     private static let playerURL = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false"
 
@@ -39,6 +40,7 @@ public struct InnerTube: Sendable {
     private let language: String
     private let region: String
     private let visitor = Visitor()
+    private let auth = SessionBox()
 
     public init(session: URLSession = .shared, locale: Locale = .current) {
         self.session = session
@@ -47,8 +49,19 @@ public struct InnerTube: Sendable {
     }
 
     public func searchSongs(_ query: String) async throws -> [Song] {
-        let response = try await postMusic("search", ["query": query, "params": Self.songsFilter])
+        let response = try await postMusic("search", ["query": query, "params": Self.songsFilter], signed: false)
         return Parser.searchSongs(response)
+    }
+
+    public func setCredentials(_ credentials: Credentials?) async {
+        await auth.set(credentials)
+    }
+
+    public func account() async throws -> Account {
+        guard let account = Parser.account(try await postMusic("account/account_menu", [:])) else {
+            throw InnerTubeError(message: "YouTube Music did not say who is signed in.")
+        }
+        return account
     }
 
     public func radio(for videoId: String) async throws -> [Song] {
@@ -186,26 +199,43 @@ public struct InnerTube: Sendable {
         ])
     }
 
-    private func postMusic(_ endpoint: String, _ fields: JSON, query: String = "") async throws -> JSON {
+    private func postMusic(_ endpoint: String, _ fields: JSON, query: String = "", signed: Bool = true) async throws -> JSON {
+        let credentials = signed ? await auth.credentials : nil
         var body = fields
-        body["context"] = ["client": await clientContext([
+        var context: JSON = ["client": await clientContext([
             "clientName": "WEB_REMIX",
             "clientVersion": Self.webRemixVersion,
-        ])]
-        return try await post("\(Self.musicBase)/\(endpoint)?prettyPrint=false\(query)", headers: [
+        ], credentials: credentials)]
+        if let user = credentials?.dataSyncId {
+            context["user"] = ["onBehalfOfUser": user]
+        }
+        body["context"] = context
+        var headers = [
             "User-Agent": Self.webUserAgent,
-            "Origin": "https://music.youtube.com",
-            "Referer": "https://music.youtube.com/",
+            "Origin": Self.musicOrigin,
+            "Referer": "\(Self.musicOrigin)/",
+            "X-Origin": Self.musicOrigin,
             "X-YouTube-Client-Name": "67",
             "X-YouTube-Client-Version": Self.webRemixVersion,
-        ], body: body)
+        ]
+        if let credentials {
+            headers["Cookie"] = credentials.cookie
+            headers["X-Goog-AuthUser"] = credentials.authUser ?? "0"
+            headers["X-Goog-PageId"] = credentials.pageId
+            headers["Authorization"] = credentials.authorization(origin: Self.musicOrigin)
+        }
+        return try await post("\(Self.musicBase)/\(endpoint)?prettyPrint=false\(query)", headers: headers, body: body)
     }
 
-    private func clientContext(_ client: [String: String]) async -> [String: String] {
+    private func clientContext(_ client: [String: String], credentials: Credentials? = nil) async -> [String: String] {
         var context = client
         context["hl"] = language
         context["gl"] = region
-        context["visitorData"] = try? await visitor.id(minting: mintVisitorID)
+        if let visitorData = credentials?.visitorData {
+            context["visitorData"] = visitorData
+        } else {
+            context["visitorData"] = try? await visitor.id(minting: mintVisitorID)
+        }
         return context
     }
 

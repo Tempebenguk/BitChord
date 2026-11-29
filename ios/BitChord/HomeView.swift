@@ -10,10 +10,15 @@ final class HomeModel {
     private(set) var shelves: [Shelf] = []
     private(set) var isLoadingMore = false
     @ObservationIgnored private var continuation: String?
-    @ObservationIgnored private var hasLoaded = false
+    @ObservationIgnored private var loadedSession: Int?
 
-    func loadIfNeeded() async {
-        guard !hasLoaded else { return }
+    func load(session: Int) async {
+        guard loadedSession != session else { return }
+        if loadedSession != nil {
+            shelves = []
+            continuation = nil
+        }
+        loadedSession = session
         await refresh()
     }
 
@@ -23,7 +28,6 @@ final class HomeModel {
             let feed = try await InnerTube.shared.home()
             shelves = feed.shelves
             continuation = feed.continuation
-            hasLoaded = true
             state = .loaded
         } catch is CancellationError {
         } catch {
@@ -42,22 +46,34 @@ final class HomeModel {
 }
 
 struct HomeView: View {
+    @Environment(AccountStore.self) private var accounts
     @State private var model = HomeModel()
+    @State private var showsLogin = false
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                Image("Wordmark")
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(height: 31)
-                    .foregroundStyle(.primary)
-                    .accessibilityLabel("BitChord")
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.horizontal, Metrics.gutter)
-                    .padding(.top, 8)
-                    .padding(.bottom, 22)
+                HStack(alignment: .center) {
+                    Image("Wordmark")
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: 31)
+                        .foregroundStyle(.primary)
+                        .accessibilityLabel("BitChord")
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    AvatarButton()
+                        .padding(.trailing, -6)
+                }
+                .padding(.horizontal, Metrics.gutter)
+                .padding(.top, 8)
+                .padding(.bottom, accounts.isSignedIn ? 22 : 6)
+
+                if accounts.sessionKey != nil, !accounts.isSignedIn {
+                    SignInBanner { showsLogin = true }
+                        .padding(.bottom, 14)
+                }
 
                 switch model.state {
                 case .loading:
@@ -89,8 +105,14 @@ struct HomeView: View {
             }
         }
         .refreshable { await model.refresh() }
-        .task { await model.loadIfNeeded() }
+        .task(id: accounts.sessionKey) {
+            guard let session = accounts.sessionKey else { return }
+            await model.load(session: session)
+        }
         .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $showsLogin) {
+            LoginView()
+        }
     }
 }
 

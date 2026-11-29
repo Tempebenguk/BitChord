@@ -1,6 +1,6 @@
 # BitChord for iOS
 
-A native SwiftUI + AVFoundation client. Version 0.2 has Home (the same shelves as the Android app: FEmusic_home plus new releases and Explore, with the same de-duplication), album, playlist and artist pages, search, and the player: radio queue, background playback and lock-screen controls. English and Indonesian, following the phone's language. Requires iOS 17 or later.
+A native SwiftUI + AVFoundation client. Version 0.3 has Home (the same shelves as the Android app: FEmusic_home plus new releases and Explore, with the same de-duplication), album, playlist and artist pages, search, Google sign-in, and the player: radio queue, audio output picker (AirPlay, Bluetooth, the phone), background playback and lock-screen controls. English and Indonesian, following the phone's language. Requires iOS 17 or later.
 
 | Folder | What it is |
 |---|---|
@@ -50,6 +50,10 @@ With a free Apple ID the install lasts 7 days and has to be refreshed after that
 
 BitChord cannot go through the App Store: a third-party YouTube Music client is against YouTube's terms and Apple's review guideline 5.2.3.
 
+## Sign-in
+
+Like the Android app, BitChord shows Google's own sign-in page (`LoginView.swift`) and reads the session from the YouTube Music page it lands on: the cookie, plus `DATASYNC_ID`, `DELEGATED_SESSION_ID`, `SESSION_INDEX` and `VISITOR_DATA` from the page's `ytcfg`. The browser uses a throwaway data store, so nothing from an earlier sign-in carries over. The session is checked against `account/account_menu` before it is kept, and is stored in the Keychain (this device only). Signed-in requests carry `Cookie`, `X-Goog-AuthUser`, `X-Goog-PageId`, `Authorization: SAPISIDHASH …` and `onBehalfOfUser`. Search stays anonymous, as on Android. Playback stays on the signed-out stream path.
+
 ## Not ported yet
 
-The Android app does much more. Not in 0.2: Google sign-in and the library, Top Picks, Find Your Mood, Explore and Radio tabs, long-press menus, lyrics, downloads, crossfade and Automix, Spotify, Discord, scrobbling, CarPlay.
+The Android app does much more. Not in 0.3: the library, account and channel switching, Top Picks, Find Your Mood, Explore and Radio tabs, long-press menus, lyrics, downloads, crossfade and Automix, Spotify, Discord, scrobbling, CarPlay.

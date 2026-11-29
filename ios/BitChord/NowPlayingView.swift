@@ -1,3 +1,4 @@
+import AVKit
 import BitChordCore
 import SwiftUI
 
@@ -88,32 +89,65 @@ struct NowPlayingView: View {
     @State private var scrubbing: Double?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Button { dismiss() } label: {
-                    Image(systemName: "chevron.down")
-                        .font(.title3.weight(.semibold))
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.title3.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Close player")
+                    .padding(.leading, -10)
+
+                    if let song = player.current {
+                        track(song)
+                        outputRow { withAnimation { proxy.scrollTo(Self.upNextAnchor, anchor: .top) } }
+                            .padding(.top, 20)
+                        upNext
+                    } else {
+                        ContentUnavailableView("Nothing is playing", systemImage: "music.note")
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 32)
+            }
+            .scrollIndicators(.hidden)
+            .foregroundStyle(.white, .white.opacity(0.75))
+            .tint(.white)
+            .background(backdrop.ignoresSafeArea())
+            .environment(\.colorScheme, .dark)
+            .presentationDragIndicator(.visible)
+        }
+    }
+
+    private static let upNextAnchor = "up-next"
+
+    private func outputRow(showQueue: @escaping () -> Void) -> some View {
+        VStack(spacing: 6) {
+            HStack {
+                Color.clear.frame(width: 44, height: 44)
+                Spacer()
+                RoutePicker()
+                    .frame(width: 44, height: 40)
+                    .padding(.horizontal, 10)
+                    .background(Capsule().fill(.white.opacity(0.14)))
+                    .accessibilityLabel("Audio output")
+                Spacer()
+                Button(action: showQueue) {
+                    Image(systemName: "list.bullet")
+                        .font(.system(size: 20, weight: .semibold))
                         .frame(width: 44, height: 44)
                 }
-                .accessibilityLabel("Close player")
-                .padding(.leading, -10)
-
-                if let song = player.current {
-                    track(song)
-                    upNext
-                } else {
-                    ContentUnavailableView("Nothing is playing", systemImage: "music.note")
-                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Up Next")
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 32)
+            Label(player.output.name, systemImage: player.output.symbol)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .accessibilityLabel(Text("Playing on \(player.output.name)"))
         }
-        .scrollIndicators(.hidden)
-        .foregroundStyle(.white, .white.opacity(0.75))
-        .tint(.white)
-        .background(backdrop.ignoresSafeArea())
-        .environment(\.colorScheme, .dark)
-        .presentationDragIndicator(.visible)
     }
 
     @ViewBuilder private func track(_ song: Song) -> some View {
@@ -199,6 +233,7 @@ struct NowPlayingView: View {
     @ViewBuilder private var upNext: some View {
         Text("Up Next")
             .font(.title3.weight(.bold))
+            .id(Self.upNextAnchor)
             .padding(.top, 40)
             .padding(.bottom, 8)
 
@@ -242,4 +277,17 @@ struct NowPlayingView: View {
         return LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: player.artworkTint)
     }
+}
+
+struct RoutePicker: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let picker = AVRoutePickerView()
+        picker.tintColor = .white
+        picker.activeTintColor = .white
+        picker.prioritizesVideoDevices = false
+        picker.backgroundColor = .clear
+        return picker
+    }
+
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }
