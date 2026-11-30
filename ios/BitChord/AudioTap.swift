@@ -35,14 +35,14 @@ final class DSPEngine: Sendable {
             unprepare: tapUnprepare,
             process: tapProcess
         )
-        var tap: MTAudioProcessingTap?
+        var created: Unmanaged<MTAudioProcessingTap>?
         let status = MTAudioProcessingTapCreate(
             kCFAllocatorDefault,
             &callbacks,
             MTAudioProcessingTapCreationFlags(kMTAudioProcessingTapCreationFlag_PreEffects),
-            &tap
+            &created
         )
-        guard status == noErr, let tap else {
+        guard status == noErr, let tap = created?.takeRetainedValue() else {
             Unmanaged<TapContext>.fromOpaque(info).release()
             return false
         }
