@@ -13,6 +13,7 @@ public struct AudioStream: Sendable {
     public let kbps: Int?
     public let client: String
     public var isVideo = false
+    public var loudnessDb: Double?
 }
 
 public struct InnerTubeError: LocalizedError, Sendable {
@@ -159,10 +160,15 @@ public struct InnerTube: Sendable {
                     codec: "AAC-LC", kbps: 128, client: "VISIONOS"
                 )
             }
-            if let stream = try await hlsAudio(vision, userAgent: Self.visionUserAgent, client: "VISIONOS", preferring: progressive) {
+            let loudness = Parser.adaptiveLoudness(vision, itag: Self.aacItag)
+            if var stream = try await hlsAudio(vision, userAgent: Self.visionUserAgent, client: "VISIONOS", preferring: progressive) {
+                stream.loudnessDb = loudness
                 return stream
             }
-            if let progressive { return progressive }
+            if var progressive {
+                progressive.loudnessDb = loudness
+                return progressive
+            }
         }
 
         let ios = try await player(videoId, client: [

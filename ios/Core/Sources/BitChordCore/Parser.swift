@@ -97,6 +97,13 @@ enum Parser {
         response.obj("streamingData")?.str("hlsManifestUrl").flatMap(URL.init(string:))
     }
 
+    static func adaptiveLoudness(_ response: JSON, itag: Int) -> Double? {
+        let format = response.obj("streamingData")?.arr("adaptiveFormats")
+            .compactMap { $0 as? JSON }
+            .first { ($0["itag"] as? Int) == itag }
+        return (format?["loudnessDb"] as? NSNumber)?.doubleValue
+    }
+
     static func adaptiveURL(_ response: JSON, itag: Int) -> URL? {
         response.obj("streamingData")?.arr("adaptiveFormats")
             .compactMap { $0 as? JSON }

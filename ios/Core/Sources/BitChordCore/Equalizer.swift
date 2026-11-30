@@ -57,10 +57,33 @@ public struct EQPreset: Codable, Sendable, Hashable, Identifiable {
 public struct DSPSettings: Codable, Sendable, Equatable {
     public var isEnabled: Bool
     public var preset: EQPreset
+    public var amp = AmpSettings()
+    public var compressor = CompressorSettings()
+    public var bassBoost = BassBoostSettings()
+    public var normalizesLoudness = false
 
     public init(isEnabled: Bool = false, preset: EQPreset = .flat) {
         self.isEnabled = isEnabled
         self.preset = preset
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? false
+        preset = try container.decodeIfPresent(EQPreset.self, forKey: .preset) ?? .flat
+        amp = try container.decodeIfPresent(AmpSettings.self, forKey: .amp) ?? AmpSettings()
+        compressor = try container.decodeIfPresent(CompressorSettings.self, forKey: .compressor) ?? CompressorSettings()
+        bassBoost = try container.decodeIfPresent(BassBoostSettings.self, forKey: .bassBoost) ?? BassBoostSettings()
+        normalizesLoudness = try container.decodeIfPresent(Bool.self, forKey: .normalizesLoudness) ?? false
+    }
+
+    public var isActive: Bool {
+        isEnabled || amp.model != .off || compressor.isEnabled || bassBoost.isEnabled || normalizesLoudness
+    }
+
+    public static func loudnessGain(for loudnessDb: Double?) -> Double {
+        guard let loudnessDb else { return 0 }
+        return (-loudnessDb).clamped(-15, 3)
     }
 }
 
@@ -114,6 +137,9 @@ public final class DSPChain {
 
     public private(set) var sampleRate = 44_100.0
     public private(set) var channelCount = 2
+    public var trackLoudnessDb: Double? {
+        didSet { updateGain() }
+    }
     private var settings = DSPSettings()
     private var sections = [Biquad](repeating: Biquad(), count: EQPreset.maxBands)
     private var sectionCount = 0
@@ -123,6 +149,9 @@ public final class DSPChain {
     private var gainStep: Float = 0
     private var rampRemaining = 0
     private var limiter = PeakLimiter(channels: 2, length: 132)
+    private var amp = AmpStage()
+    private var compressor = CompressorStage()
+    private var bassBoost = BassBoostStage()
 
     public init() {}
 
@@ -131,6 +160,9 @@ public final class DSPChain {
         channelCount = max(1, channels)
         state = [Double](repeating: 0, count: channelCount * EQPreset.maxBands * 2)
         limiter = PeakLimiter(channels: channelCount, length: max(1, Int(sampleRate * Self.lookahead)))
+        amp.configure(sampleRate: sampleRate, channels: channelCount)
+        compressor.configure(sampleRate: sampleRate, channels: channelCount)
+        bassBoost.configure(sampleRate: sampleRate, channels: channelCount)
         apply(settings)
         currentGain = targetGain
         rampRemaining = 0
@@ -138,20 +170,32 @@ public final class DSPChain {
 
     public func apply(_ settings: DSPSettings) {
         self.settings = settings
-        let bands = settings.preset.bands.filter(\.isEnabled)
+        let bands = settings.isEnabled ? settings.preset.bands.filter(\.isEnabled) : []
         sectionCount = min(bands.count, EQPreset.maxBands)
         for index in 0..<sectionCount {
             sections[index] = Biquad(band: bands[index], sampleRate: sampleRate)
         }
-        targetGain = Float(pow(10, settings.preset.preamp / 20))
+        amp.apply(settings.amp)
+        compressor.apply(settings.compressor, sampleRate: sampleRate)
+        bassBoost.apply(settings.bassBoost)
+        updateGain()
+    }
+
+    private func updateGain() {
+        let preamp = settings.isEnabled ? settings.preset.preamp : 0
+        let loudness = settings.normalizesLoudness ? DSPSettings.loudnessGain(for: trackLoudnessDb) : 0
+        targetGain = Float(pow(10, (preamp + loudness) / 20))
         rampRemaining = max(1, Int(sampleRate * 0.01))
         gainStep = (targetGain - currentGain) / Float(rampRemaining)
     }
 
-    public var isActive: Bool { settings.isEnabled }
+    public var isActive: Bool { settings.isActive }
+    public var gainReduction: Double { compressor.currentReduction }
+    public var bassBoostGain: Double { bassBoost.currentBoost.isNaN ? 0 : bassBoost.currentBoost }
 
     public func process(_ channels: UnsafeMutableBufferPointer<UnsafeMutablePointer<Float>>, frames: Int) {
-        guard settings.isEnabled, frames > 0, channels.count == channelCount else { return }
+        guard settings.isActive, frames > 0, channels.count == channelCount else { return }
+        let shaping = amp.isActive
         for (channel, samples) in channels.enumerated() {
             var gain = currentGain
             var ramp = rampRemaining
@@ -171,12 +215,15 @@ public final class DSPChain {
                     state[z + 1] = s.b2 * x - s.a2 * y
                     x = y
                 }
+                if shaping { x = amp.process(x, channel: channel) }
                 samples[frame] = Float(x)
             }
         }
         let used = min(frames, rampRemaining)
         rampRemaining -= used
         currentGain = rampRemaining == 0 ? targetGain : currentGain + gainStep * Float(used)
+        bassBoost.process(channels, frames: frames)
+        compressor.process(channels, frames: frames)
         limiter.process(channels, frames: frames, ceiling: Self.ceiling)
     }
 }

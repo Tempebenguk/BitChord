@@ -24,8 +24,8 @@ final class DSPEngine: Sendable {
         shared.withLockIfAvailable { state in state.version == version ? nil : state } ?? nil
     }
 
-    func attach(to item: AVPlayerItem, track: AVAssetTrack) -> Bool {
-        let info = Unmanaged.passRetained(TapContext(engine: self)).toOpaque()
+    func attach(to item: AVPlayerItem, track: AVAssetTrack, loudnessDb: Double?) -> Bool {
+        let info = Unmanaged.passRetained(TapContext(engine: self, loudnessDb: loudnessDb)).toOpaque()
         var callbacks = MTAudioProcessingTapCallbacks(
             version: Int32(kMTAudioProcessingTapCallbacksVersion_0),
             clientInfo: info,
@@ -61,9 +61,11 @@ final class TapContext {
     private let pointers = UnsafeMutablePointer<UnsafeMutablePointer<Float>>.allocate(capacity: 8)
     private var version = -1
     private var usable = false
+    private let loudnessDb: Double?
 
-    init(engine: DSPEngine) {
+    init(engine: DSPEngine, loudnessDb: Double?) {
         self.engine = engine
+        self.loudnessDb = loudnessDb
     }
 
     deinit {
@@ -76,6 +78,7 @@ final class TapContext {
         let channels = Int(format.mChannelsPerFrame)
         usable = isFloat && isPlanar && format.mBitsPerChannel == 32 && (1...8).contains(channels)
         chain.configure(sampleRate: format.mSampleRate, channels: channels)
+        chain.trackLoudnessDb = loudnessDb
         version = -1
     }
 

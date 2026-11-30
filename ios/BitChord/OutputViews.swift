@@ -84,16 +84,39 @@ extension Player {
         guard dspAttached else {
             return [.init(label: "Equalizer", value: String(localized: "Not available for this stream"))]
         }
-        guard settings.isEnabled else {
+        guard settings.isActive else {
             return [.init(label: "Equalizer", value: off), .init(label: "Limiter", value: off)]
         }
         let active = settings.preset.bands.filter(\.isEnabled).count
-        return [
-            .init(label: "Equalizer", value: "\(settings.preset.name) · \(active) PEQ"),
-            .init(label: "Preamp", value: decibels(settings.preset.preamp)),
-            .init(label: "Limiter", value: "-0.3 dBFS · 3 ms lookahead"),
-            .init(label: "Precision", value: "64-bit float"),
-        ]
+        var rows: [PipelineInfo.Row] = []
+        if settings.isEnabled {
+            rows.append(.init(label: "Equalizer", value: "\(settings.preset.name) · \(active) PEQ"))
+            rows.append(.init(label: "Preamp", value: decibels(settings.preset.preamp)))
+        } else {
+            rows.append(.init(label: "Equalizer", value: off))
+        }
+        rows.append(.init(label: "Amp", value: ampDescription(settings.amp, off: off)))
+        rows.append(.init(label: "Bass boost", value: settings.bassBoost.isEnabled
+            ? "≤ \(decibels(settings.bassBoost.amount)) · \(hertz(settings.bassBoost.frequency))"
+            : off))
+        rows.append(.init(label: "Compressor", value: compressorDescription(settings.compressor, off: off)))
+        rows.append(.init(label: "Loudness", value: settings.normalizesLoudness
+            ? decibels(DSPSettings.loudnessGain(for: stream?.loudnessDb))
+            : off))
+        rows.append(.init(label: "Limiter", value: "-0.3 dBFS · 3 ms lookahead"))
+        rows.append(.init(label: "Precision", value: "64-bit float"))
+        return rows
+    }
+
+    private func ampDescription(_ amp: AmpSettings, off: String) -> String {
+        guard amp.model != .off else { return off }
+        return "\(amp.model.displayName) · \(percent(amp.drive)) · 2× oversampling"
+    }
+
+    private func compressorDescription(_ compressor: CompressorSettings, off: String) -> String {
+        guard compressor.isEnabled else { return off }
+        let mode = compressor.isMultiband ? String(localized: "3 bands") : String(localized: "Single band")
+        return "\(decibels(compressor.threshold)) · \(ratio(compressor.ratio)) · \(mode)"
     }
 
     private func videoGroup(unknown: String) async -> PipelineInfo.Group {
@@ -161,6 +184,19 @@ struct AudioOutputSheet: View {
         equalizer.settings.isEnabled ? equalizer.preset.name : String(localized: "Off")
     }
 
+    private var ampSummary: Text {
+        Text(equalizer.settings.amp.model.title)
+    }
+
+    private var dynamicsSummary: String {
+        let settings = equalizer.settings
+        var parts: [String] = []
+        if settings.normalizesLoudness { parts.append(String(localized: "Loudness")) }
+        if settings.compressor.isEnabled { parts.append(String(localized: "Compressor")) }
+        if settings.bassBoost.isEnabled { parts.append(String(localized: "Bass boost")) }
+        return parts.isEmpty ? String(localized: "Off") : parts.joined(separator: " · ")
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -204,13 +240,17 @@ struct AudioOutputSheet: View {
                     NavigationLink {
                         EqualizerView()
                     } label: {
-                        HStack(spacing: 14) {
-                            OutputIcon(symbol: "slider.vertical.3")
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Equalizer").font(.bcTitle)
-                                Text(equalizerSummary).font(.bcBody).foregroundStyle(.secondary)
-                            }
-                        }
+                        SoundRow(symbol: "slider.vertical.3", title: "Equalizer", summary: Text(equalizerSummary))
+                    }
+                    NavigationLink {
+                        AmpView()
+                    } label: {
+                        SoundRow(symbol: "dial.medium", title: "Amp", summary: ampSummary)
+                    }
+                    NavigationLink {
+                        DynamicsView()
+                    } label: {
+                        SoundRow(symbol: "waveform.path.ecg", title: "Dynamics", summary: Text(dynamicsSummary))
                     }
                     NavigationLink {
                         AudioPipelineView()
@@ -267,6 +307,22 @@ struct AudioPipelineView: View {
             while !Task.isCancelled {
                 info = await player.pipeline()
                 try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+}
+
+private struct SoundRow: View {
+    let symbol: String
+    let title: LocalizedStringKey
+    let summary: Text
+
+    var body: some View {
+        HStack(spacing: 14) {
+            OutputIcon(symbol: symbol)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.bcTitle)
+                summary.font(.bcBody).foregroundStyle(.secondary)
             }
         }
     }

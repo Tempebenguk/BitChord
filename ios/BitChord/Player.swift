@@ -192,7 +192,7 @@ final class Player {
                 if stream.kind == .progressive, !stream.isVideo,
                    let track = try? await asset.loadTracks(withMediaType: .audio).first {
                     try Task.checkCancellation()
-                    processed = dsp.attach(to: item, track: track)
+                    processed = dsp.attach(to: item, track: track, loudnessDb: stream.loudnessDb)
                 }
                 dspAttached = processed
                 observe(item)
