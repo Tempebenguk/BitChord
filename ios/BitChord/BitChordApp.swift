@@ -3,11 +3,15 @@ import SwiftUI
 
 @main
 struct BitChordApp: App {
-    @State private var player = Player()
+    @State private var player: Player
     @State private var accounts = AccountStore()
+    @State private var equalizer: EqualizerStore
 
     init() {
         URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 256 << 20)
+        let player = Player()
+        _player = State(initialValue: player)
+        _equalizer = State(initialValue: EqualizerStore(engine: player.dsp))
     }
 
     var body: some Scene {
@@ -15,6 +19,7 @@ struct BitChordApp: App {
             RootView()
                 .environment(player)
                 .environment(accounts)
+                .environment(equalizer)
                 .tint(.brand)
         }
     }

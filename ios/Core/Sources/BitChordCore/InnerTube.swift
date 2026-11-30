@@ -152,13 +152,17 @@ public struct InnerTube: Sendable {
         }
         if let refusal = Parser.refusal(vision) {
             refusals.append(refusal)
-        } else if let stream = try await hlsAudio(vision, userAgent: Self.visionUserAgent, client: "VISIONOS") {
-            return stream
-        } else if let url = Parser.adaptiveURL(vision, itag: Self.aacItag) {
-            return AudioStream(
-                url: url, kind: .progressive, headers: ["User-Agent": Self.visionUserAgent],
-                codec: "AAC-LC", kbps: 128, client: "VISIONOS"
-            )
+        } else {
+            let progressive = Parser.adaptiveURL(vision, itag: Self.aacItag).map {
+                AudioStream(
+                    url: $0, kind: .progressive, headers: ["User-Agent": Self.visionUserAgent],
+                    codec: "AAC-LC", kbps: 128, client: "VISIONOS"
+                )
+            }
+            if let stream = try await hlsAudio(vision, userAgent: Self.visionUserAgent, client: "VISIONOS", preferring: progressive) {
+                return stream
+            }
+            if let progressive { return progressive }
         }
 
         let ios = try await player(videoId, client: [
@@ -192,7 +196,7 @@ public struct InnerTube: Sendable {
         ], headers: ["User-Agent": Self.visionUserAgent])
     }
 
-    private func hlsAudio(_ response: JSON, userAgent: String, client: String) async throws -> AudioStream? {
+    private func hlsAudio(_ response: JSON, userAgent: String, client: String, preferring progressive: AudioStream? = nil) async throws -> AudioStream? {
         guard let master = Parser.hlsManifest(response) else { return nil }
         let playlist = try await get(master, userAgent: userAgent)
         if Parser.hasWideVideo(master: playlist) {
@@ -201,6 +205,7 @@ public struct InnerTube: Sendable {
                 codec: "H.264 + AAC", kbps: nil, client: client, isVideo: true
             )
         }
+        if let progressive { return progressive }
         guard let audio = Parser.audioRendition(master: playlist) else { return nil }
         let (codec, kbps): (String, Int?) = switch audio.group {
         case 233: ("HE-AAC", 48)

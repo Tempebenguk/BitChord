@@ -1,6 +1,6 @@
 # BitChord for iOS
 
-A native SwiftUI + AVFoundation client. Version 0.5 has Home (the same shelves as the Android app: FEmusic_home plus new releases and Explore, with the same de-duplication), album, playlist and artist pages, search, Google sign-in, and the player: radio queue, synced lyrics (YouTube Music, then LRCLIB, as on Android), an Audio output sheet with the device picker, volume and an Audio Pipeline view, background playback and lock-screen controls. A track that is only a music video (no audio release behind it) plays as video, with the picture in place of the cover. English and Indonesian, following the phone's language. Requires iOS 17 or later.
+A native SwiftUI + AVFoundation client. Version 0.6 has Home (the same shelves as the Android app: FEmusic_home plus new releases and Explore, with the same de-duplication), album, playlist and artist pages, search, Google sign-in, and the player: radio queue, synced lyrics (YouTube Music, then LRCLIB, as on Android), an Audio output sheet with the device picker, volume and an Audio Pipeline view, background playback and lock-screen controls. A track that is only a music video (no audio release behind it) plays as video, with the picture in place of the cover. English and Indonesian, following the phone's language. Requires iOS 17 or later.
 
 | Folder | What it is |
 |---|---|
@@ -52,10 +52,16 @@ With a free Apple ID the install lasts 7 days and has to be refreshed after that
 
 BitChord cannot go through the App Store: a third-party YouTube Music client is against YouTube's terms and Apple's review guideline 5.2.3.
 
+## Equalizer
+
+Songs play from the direct AAC file (itag 140) rather than HLS, because iOS only lets an app process audio (`MTAudioProcessingTap`) on file-based items, not on HLS. Music videos stay on HLS and play without processing.
+
+The chain (`DSPChain` in `Core/Sources/BitChordCore/Equalizer.swift`, 64-bit float) is: preamp with a 10 ms ramp, up to 10 biquad filters (peak, low/high shelf, low/high pass, RBJ cookbook as in Equalizer APO), then a 3 ms lookahead peak limiter at -0.3 dBFS. Switched off, the samples are not touched at all. Presets import and export the Equalizer APO text that squig.link and AutoEQ use (`Preamp: … / Filter N: ON PK Fc … Gain … Q …`).
+
 ## Sign-in
 
 Like the Android app, BitChord shows Google's own sign-in page (`LoginView.swift`) and reads the session from the YouTube Music page it lands on: the cookie, plus `DATASYNC_ID`, `DELEGATED_SESSION_ID`, `SESSION_INDEX` and `VISITOR_DATA` from the page's `ytcfg`. The browser uses a throwaway data store, so nothing from an earlier sign-in carries over. The session is checked against `account/account_menu` before it is kept, and is stored in the Keychain (this device only). Signed-in requests carry `Cookie`, `X-Goog-AuthUser`, `X-Goog-PageId`, `Authorization: SAPISIDHASH …` and `onBehalfOfUser`. Search stays anonymous, as on Android. Playback stays on the signed-out stream path.
 
 ## Not ported yet
 
-The Android app does much more. Not in 0.5: the library, account and channel switching, Top Picks, Find Your Mood, Explore and Radio tabs, long-press menus, word-synced lyrics and the other lyrics providers, downloads, crossfade and Automix, Spotify, Discord, scrobbling, CarPlay.
+The Android app does much more. Not in 0.6: the library, account and channel switching, Top Picks, Find Your Mood, Explore and Radio tabs, long-press menus, word-synced lyrics and the other lyrics providers, downloads, crossfade and Automix, Spotify, Discord, scrobbling, CarPlay.

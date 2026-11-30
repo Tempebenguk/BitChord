@@ -22,6 +22,8 @@ final class Player {
     enum LyricsState { case idle, loading, loaded(Lyrics), missing }
 
     private(set) var stream: AudioStream?
+    private(set) var dspAttached = false
+    @ObservationIgnored let dsp = DSPEngine()
     private(set) var lyrics: LyricsState = .idle
     @ObservationIgnored private var lyricsTask: Task<Void, Never>?
     @ObservationIgnored private var lyricsVideoId: String?
@@ -167,6 +169,7 @@ final class Player {
         if !isRetry {
             fetchArtwork(for: song)
             stream = nil
+            dspAttached = false
             if lyricsVideoId != song.videoId {
                 lyricsTask?.cancel()
                 lyricsVideoId = nil
@@ -183,7 +186,15 @@ final class Player {
                 let options: [String: Any]? = stream.headers.isEmpty
                     ? nil
                     : ["AVURLAssetHTTPHeaderFieldsKey": stream.headers]
-                let item = AVPlayerItem(asset: AVURLAsset(url: stream.url, options: options))
+                let asset = AVURLAsset(url: stream.url, options: options)
+                let item = AVPlayerItem(asset: asset)
+                var processed = false
+                if stream.kind == .progressive, !stream.isVideo,
+                   let track = try? await asset.loadTracks(withMediaType: .audio).first {
+                    try Task.checkCancellation()
+                    processed = dsp.attach(to: item, track: track)
+                }
+                dspAttached = processed
                 observe(item)
                 player.replaceCurrentItem(with: item)
                 if position > 0 {

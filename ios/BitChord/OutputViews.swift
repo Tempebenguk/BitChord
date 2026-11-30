@@ -42,9 +42,10 @@ extension Player {
         }()
         let resampler: String = {
             guard let rate = format?.mSampleRate, rate > 0 else { return unknown }
-            return abs(rate - outputRate) < 1
-                ? "Bit-perfect · no conversion"
-                : "Core Audio · \(Self.khz(rate)) → \(Self.khz(outputRate))"
+            if abs(rate - outputRate) >= 1 {
+                return "Core Audio · \(Self.khz(rate)) → \(Self.khz(outputRate))"
+            }
+            return dspAttached && dsp.settings.isEnabled ? "No conversion" : "Bit-perfect · no conversion"
         }()
 
         let source = PipelineInfo.Group(title: "Source", rows: [
@@ -64,10 +65,7 @@ extension Player {
             .init(title: "Resampler", rows: [
                 .init(label: "Resampler", value: resampler),
             ]),
-            .init(title: "DSP", rows: [
-                .init(label: "Equalizer", value: off),
-                .init(label: "Skip silence", value: off),
-            ]),
+            .init(title: "DSP", rows: dspRows(off: off)),
             .init(title: "Output Device", rows: [
                 .init(label: "Output API", value: "AVAudioSession"),
                 .init(label: "Device Name", value: output.name),
@@ -79,6 +77,23 @@ extension Player {
             ]),
         ]
         return PipelineInfo(groups: groups + rest)
+    }
+
+    private func dspRows(off: String) -> [PipelineInfo.Row] {
+        let settings = dsp.settings
+        guard dspAttached else {
+            return [.init(label: "Equalizer", value: String(localized: "Not available for this stream"))]
+        }
+        guard settings.isEnabled else {
+            return [.init(label: "Equalizer", value: off), .init(label: "Limiter", value: off)]
+        }
+        let active = settings.preset.bands.filter(\.isEnabled).count
+        return [
+            .init(label: "Equalizer", value: "\(settings.preset.name) · \(active) PEQ"),
+            .init(label: "Preamp", value: decibels(settings.preset.preamp)),
+            .init(label: "Limiter", value: "-0.3 dBFS · 3 ms lookahead"),
+            .init(label: "Precision", value: "64-bit float"),
+        ]
     }
 
     private func videoGroup(unknown: String) async -> PipelineInfo.Group {
@@ -139,7 +154,12 @@ extension Player {
 
 struct AudioOutputSheet: View {
     @Environment(Player.self) private var player
+    @Environment(EqualizerStore.self) private var equalizer
     @Environment(\.dismiss) private var dismiss
+
+    private var equalizerSummary: String {
+        equalizer.settings.isEnabled ? equalizer.preset.name : String(localized: "Off")
+    }
 
     var body: some View {
         NavigationStack {
@@ -181,6 +201,17 @@ struct AudioOutputSheet: View {
                 }
 
                 Section {
+                    NavigationLink {
+                        EqualizerView()
+                    } label: {
+                        HStack(spacing: 14) {
+                            OutputIcon(symbol: "slider.vertical.3")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Equalizer").font(.bcTitle)
+                                Text(equalizerSummary).font(.bcBody).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                     NavigationLink {
                         AudioPipelineView()
                     } label: {

@@ -41,11 +41,12 @@ func searchRadioAndStreamWorkAgainstYouTube() async throws {
     let stream = try await api.stream(for: first.videoId)
     var request = URLRequest(url: stream.url)
     for (name, value) in stream.headers { request.setValue(value, forHTTPHeaderField: name) }
+    request.setValue("bytes=0-1048575", forHTTPHeaderField: "Range")
     let (data, response) = try await URLSession.shared.data(for: request)
-    #expect((response as? HTTPURLResponse)?.statusCode == 200)
-    #expect(stream.kind == .hls)
+    #expect((response as? HTTPURLResponse)?.statusCode == 206)
+    #expect(stream.kind == .progressive)
     #expect(!stream.isVideo)
-    #expect(String(decoding: data, as: UTF8.self).hasPrefix("#EXTM3U"))
+    #expect(data.count > 1_000_000)
 
     let video = try await api.stream(for: "dQw4w9WgXcQ")
     #expect(video.isVideo)
