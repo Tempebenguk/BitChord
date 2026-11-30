@@ -12,101 +12,19 @@ struct EqualizerView: View {
     @State private var confirmsReset = false
 
     var body: some View {
-        @Bindable var store = store
         List {
-            Section {
-                Toggle("Equalizer", isOn: $store.settings.isEnabled)
-                ResponseGraph(preset: store.preset, isEnabled: store.settings.isEnabled)
-                    .frame(height: 160)
-                    .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
-            } footer: {
-                if player.current != nil, !player.dspAttached {
-                    Text("This track is playing without the equalizer. Music videos and some streams can't be processed.")
-                }
-            }
-
-            Section("Preamp") {
-                HStack {
-                    Slider(value: $store.settings.preset.preamp, in: -24...6, step: 0.1)
-                        .accessibilityValue(Text(decibels(store.preset.preamp)))
-                    Text(decibels(store.preset.preamp))
-                        .font(.body.monospacedDigit())
-                        .frame(width: 76, alignment: .trailing)
-                }
-                Button("Set automatically") {
-                    store.settings.preset.preamp = store.preset.autoPreamp
-                }
-            }
-
-            Section {
-                ForEach($store.settings.preset.bands) { $band in
-                    NavigationLink {
-                        BandEditor(band: $band)
-                    } label: {
-                        BandSummary(band: band)
-                    }
-                }
-                .onDelete { store.settings.preset.bands.remove(atOffsets: $0) }
-                Button {
-                    store.settings.preset.bands.append(EQBand(frequency: nextFrequency))
-                } label: {
-                    Label("Add filter", systemImage: "plus")
-                }
-                .disabled(store.preset.bands.count >= EQPreset.maxBands)
-            } header: {
-                Text("Filters \(store.preset.bands.count)/\(EQPreset.maxBands)")
-            }
-
-            Section {
-                Menu {
-                    Button("Flat") { store.use(.flat) }
-                    ForEach(store.presets) { preset in
-                        Button(preset.name) { store.use(preset) }
-                    }
-                } label: {
-                    LabeledContent("Preset", value: store.preset.name)
-                }
-                Button("Save as preset") {
-                    newName = store.preset.name == EQPreset.flat.name ? "" : store.preset.name
-                    naming = true
-                }
-                Button("Import from Squiglink or AutoEQ") { importing = true }
-                ShareLink(item: EQText.export(store.preset)) {
-                    Text("Export as text")
-                }
-                Button("Reset to flat", role: .destructive) { confirmsReset = true }
-            } header: {
-                Text("Presets")
-            } footer: {
-                Text("Squiglink, AutoEQ and Equalizer APO all use the same text: a Preamp line and one Filter line per band.")
-            }
-
-            if !store.presets.isEmpty {
-                Section("Saved") {
-                    ForEach(store.presets) { preset in
-                        Button { store.use(preset) } label: {
-                            HStack {
-                                Text(preset.name).foregroundStyle(.primary)
-                                Spacer()
-                                if preset.id == store.preset.id || preset.name == store.preset.name {
-                                    Image(systemName: "checkmark").foregroundStyle(.tint)
-                                }
-                            }
-                        }
-                    }
-                    .onDelete { store.presets.remove(atOffsets: $0) }
-                }
-            }
+            graphSection
+            preampSection
+            filtersSection
+            presetsSection
+            savedSection
         }
         .navigationTitle("Equalizer")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Save preset", isPresented: $naming) {
             TextField("Name", text: $newName)
             Button("Cancel", role: .cancel) {}
-            Button("Save") {
-                let name = newName.trimmingCharacters(in: .whitespaces)
-                if !name.isEmpty { store.saveCurrent(named: name) }
-            }
+            Button("Save") { saveNamed() }
         }
         .confirmationDialog("Reset the equalizer to flat?", isPresented: $confirmsReset, titleVisibility: .visible) {
             Button("Reset to flat", role: .destructive) { store.settings.preset = .flat }
@@ -116,9 +34,142 @@ struct EqualizerView: View {
         }
     }
 
+    private var graphSection: some View {
+        @Bindable var store = store
+        return Section {
+            Toggle("Equalizer", isOn: $store.settings.isEnabled)
+            ResponseGraph(preset: store.preset, isEnabled: store.settings.isEnabled)
+                .frame(height: 160)
+                .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+        } footer: {
+            if player.current != nil, !player.dspAttached {
+                Text("This track is playing without the equalizer. Music videos and some streams can't be processed.")
+            }
+        }
+    }
+
+    private var preampSection: some View {
+        @Bindable var store = store
+        let label = decibels(store.preset.preamp)
+        return Section("Preamp") {
+            HStack {
+                Slider(value: $store.settings.preset.preamp, in: -24...6, step: 0.1)
+                    .accessibilityValue(Text(label))
+                Text(label)
+                    .font(.body.monospacedDigit())
+                    .frame(width: 76, alignment: .trailing)
+            }
+            Button("Set automatically") { applyAutoPreamp() }
+        }
+    }
+
+    private var filtersSection: some View {
+        @Bindable var store = store
+        let count = store.preset.bands.count
+        return Section {
+            ForEach($store.settings.preset.bands) { $band in
+                NavigationLink {
+                    BandEditor(band: $band)
+                } label: {
+                    BandSummary(band: band)
+                }
+            }
+            .onDelete(perform: deleteBands)
+            Button(action: addBand) {
+                Label("Add filter", systemImage: "plus")
+            }
+            .disabled(count >= EQPreset.maxBands)
+        } header: {
+            Text("Filters \(count)/\(EQPreset.maxBands)")
+        }
+    }
+
+    private var presetsSection: some View {
+        Section {
+            Menu {
+                Button("Flat") { store.use(.flat) }
+                ForEach(store.presets) { preset in
+                    Button(preset.name) { store.use(preset) }
+                }
+            } label: {
+                LabeledContent("Preset", value: store.preset.name)
+            }
+            Button("Save as preset") { startNaming() }
+            Button("Import from Squiglink or AutoEQ") { importing = true }
+            ShareLink(item: EQText.export(store.preset)) {
+                Text("Export as text")
+            }
+            Button("Reset to flat", role: .destructive) { confirmsReset = true }
+        } header: {
+            Text("Presets")
+        } footer: {
+            Text("Squiglink, AutoEQ and Equalizer APO all use the same text: a Preamp line and one Filter line per band.")
+        }
+    }
+
+    @ViewBuilder private var savedSection: some View {
+        if !store.presets.isEmpty {
+            Section("Saved") {
+                ForEach(store.presets) { preset in
+                    Button { store.use(preset) } label: {
+                        SavedPresetRow(name: preset.name, isCurrent: isCurrent(preset))
+                    }
+                }
+                .onDelete(perform: deletePresets)
+            }
+        }
+    }
+
+    private func isCurrent(_ preset: EQPreset) -> Bool {
+        preset.id == store.preset.id || preset.name == store.preset.name
+    }
+
+    private func applyAutoPreamp() {
+        store.settings.preset.preamp = store.preset.autoPreamp
+    }
+
+    private func addBand() {
+        store.settings.preset.bands.append(EQBand(frequency: nextFrequency))
+    }
+
+    private func deleteBands(_ offsets: IndexSet) {
+        store.settings.preset.bands.remove(atOffsets: offsets)
+    }
+
+    private func deletePresets(_ offsets: IndexSet) {
+        store.presets.remove(atOffsets: offsets)
+    }
+
+    private func startNaming() {
+        newName = store.preset.name == EQPreset.flat.name ? "" : store.preset.name
+        naming = true
+    }
+
+    private func saveNamed() {
+        let name = newName.trimmingCharacters(in: .whitespaces)
+        if !name.isEmpty { store.saveCurrent(named: name) }
+    }
+
     private var nextFrequency: Double {
         let used = Set(store.preset.bands.map { Int($0.frequency) })
-        return [1_000, 100, 3_000, 250, 6_000, 500, 10_000, 60, 2_000, 15_000].first { !used.contains($0) }.map(Double.init) ?? 1_000
+        let candidates: [Int] = [1_000, 100, 3_000, 250, 6_000, 500, 10_000, 60, 2_000, 15_000]
+        let free = candidates.first { !used.contains($0) } ?? 1_000
+        return Double(free)
+    }
+}
+
+private struct SavedPresetRow: View {
+    let name: String
+    let isCurrent: Bool
+
+    var body: some View {
+        HStack {
+            Text(name).foregroundStyle(.primary)
+            Spacer()
+            if isCurrent {
+                Image(systemName: "checkmark").foregroundStyle(.tint)
+            }
+        }
     }
 }
 
@@ -263,54 +314,72 @@ private struct ImportPresetView: View {
 struct ResponseGraph: View {
     let preset: EQPreset
     let isEnabled: Bool
-    private static let range = 15.0
-    private static let frequencies = (0...160).map { 20 * pow(1000, Double($0) / 160) }
+    private static let range: Double = 15
+    private static let frequencies: [Double] = (0...160).map { index in
+        20 * pow(1000, Double(index) / 160)
+    }
 
     var body: some View {
         let response = preset.response(at: Self.frequencies)
+        let color: Color = isEnabled ? .brand : .secondary
         Canvas { context, size in
-            let mid = size.height / 2
-            for db in [-12.0, -6, 0, 6, 12] {
-                let y = mid - CGFloat(db / Self.range) * mid
-                context.stroke(
-                    Path { $0.move(to: CGPoint(x: 0, y: y)); $0.addLine(to: CGPoint(x: size.width, y: y)) },
-                    with: .color(.primary.opacity(db == 0 ? 0.25 : 0.08)),
-                    lineWidth: 1
-                )
-            }
-            for hz in [100.0, 1_000, 10_000] {
-                let x = CGFloat(log10(hz / 20) / 3) * size.width
-                context.stroke(
-                    Path { $0.move(to: CGPoint(x: x, y: 0)); $0.addLine(to: CGPoint(x: x, y: size.height)) },
-                    with: .color(.primary.opacity(0.08)),
-                    lineWidth: 1
-                )
-            }
-            var curve = Path()
-            for (index, db) in response.enumerated() {
-                let x = CGFloat(index) / CGFloat(response.count - 1) * size.width
-                let y = mid - CGFloat(max(-Self.range, min(Self.range, db)) / Self.range) * mid
-                if index == 0 {
-                    curve.move(to: CGPoint(x: x, y: y))
-                } else {
-                    curve.addLine(to: CGPoint(x: x, y: y))
-                }
-            }
-            context.stroke(curve, with: .color(isEnabled ? .brand : .secondary), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
+            Self.drawGrid(in: &context, size: size)
+            context.stroke(Self.curve(response, size: size), with: .color(color), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
         }
         .overlay(alignment: .bottom) {
             HStack {
-                Text("20 Hz")
+                Text(verbatim: "20 Hz")
                 Spacer()
-                Text("1 kHz")
+                Text(verbatim: "1 kHz")
                 Spacer()
-                Text("20 kHz")
+                Text(verbatim: "20 kHz")
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
         }
         .accessibilityElement()
         .accessibilityLabel("Frequency response")
+    }
+
+    private static func y(for db: Double, height: CGFloat) -> CGFloat {
+        let clamped: Double = max(-range, min(range, db))
+        let middle: CGFloat = height / 2
+        return middle - CGFloat(clamped / range) * middle
+    }
+
+    private static func line(from start: CGPoint, to end: CGPoint) -> Path {
+        var path = Path()
+        path.move(to: start)
+        path.addLine(to: end)
+        return path
+    }
+
+    private static func drawGrid(in context: inout GraphicsContext, size: CGSize) {
+        let levels: [Double] = [-12, -6, 0, 6, 12]
+        for db in levels {
+            let level = y(for: db, height: size.height)
+            let opacity: Double = db == 0 ? 0.25 : 0.08
+            context.stroke(line(from: CGPoint(x: 0, y: level), to: CGPoint(x: size.width, y: level)), with: .color(Color.primary.opacity(opacity)), lineWidth: 1)
+        }
+        let marks: [Double] = [100, 1_000, 10_000]
+        for hz in marks {
+            let x = CGFloat(log10(hz / 20) / 3) * size.width
+            context.stroke(line(from: CGPoint(x: x, y: 0), to: CGPoint(x: x, y: size.height)), with: .color(Color.primary.opacity(0.08)), lineWidth: 1)
+        }
+    }
+
+    private static func curve(_ response: [Double], size: CGSize) -> Path {
+        var path = Path()
+        let last = CGFloat(max(response.count - 1, 1))
+        for (index, db) in response.enumerated() {
+            let point = CGPoint(x: CGFloat(index) / last * size.width, y: y(for: db, height: size.height))
+            if index == 0 {
+                path.move(to: point)
+            } else {
+                path.addLine(to: point)
+            }
+        }
+        return path
     }
 }
 

@@ -28,6 +28,7 @@ jobs:
     - name: Build app
       working-directory: ios
       run: |
+        set -o pipefail
         xcodebuild build \
           -project BitChord.xcodeproj \
           -scheme BitChord \
@@ -36,7 +37,12 @@ jobs:
           -derivedDataPath build \
           CODE_SIGNING_ALLOWED=NO \
           CODE_SIGNING_REQUIRED=NO \
-          CODE_SIGN_IDENTITY=""
+          CODE_SIGN_IDENTITY="" 2>&1 | tee build.log || {
+          grep -E ': error: ' build.log | sed -E "s#^$PWD/##" | sort -u | head -30 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+          exit 1
+        }
 
     - name: Package .ipa
       run: |
